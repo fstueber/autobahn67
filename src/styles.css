@@ -1,0 +1,116 @@
+:root{font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#eef5f7;background:#17222c;color-scheme:dark;font-synthesis:none;--accent:#f2bf63}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none}button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}button:focus-visible{outline:3px solid #f2bf63;outline-offset:4px}button:disabled{cursor:wait;opacity:.65}[hidden]{display:none!important}#game{position:relative;width:100%;height:100%;height:100dvh;overflow:hidden;isolation:isolate;user-select:none;-webkit-user-select:none;touch-action:none}#view,#view canvas{position:absolute;inset:0;width:100%;height:100%;display:block}#view{background:linear-gradient(#a4c9dd 0 49%,#78994e 49%)}.windscreen{position:absolute;inset:0;pointer-events:none;z-index:1}.roof{height:3.4%;background:linear-gradient(#172029,#303a42);box-shadow:0 3px 10px #10151b80}.pillar{position:absolute;top:0;bottom:12%;width:8%;background:linear-gradient(90deg,#141a20,#4b555a 55%,#252d33);filter:drop-shadow(0 1px 5px #151d2380)}.pillar.left{left:0;clip-path:polygon(0 0,21% 0,100% 100%,0 100%)}.pillar.right{right:0;transform:scaleX(-1);clip-path:polygon(0 0,21% 0,100% 100%,0 100%)}.topbar{position:absolute;z-index:3;top:max(12px,env(safe-area-inset-top));left:max(18px,env(safe-area-inset-left));right:max(18px,env(safe-area-inset-right));display:flex;align-items:center;justify-content:space-between;gap:12px}.brand,.trip,.actions button{background:#14222ce0;border:1px solid #b4c8d735;box-shadow:0 2px 8px #14222c24;border-radius:9px}.brand{display:flex;gap:9px;align-items:center;padding:8px 12px;font-size:clamp(9px,1.5vw,15px);letter-spacing:.065em;font-weight:800;line-height:1.05}.brand b{display:block;color:#b9d2dd}.brand small{display:block;font-size:7px;letter-spacing:.17em;margin-top:4px;color:#91a5af}.brand-icon{display:grid;place-items:center;background:#245c87;border:1px solid #9ac6e1;border-radius:4px;width:29px;height:31px;font-size:23px;line-height:1}.trip{position:absolute;left:50%;transform:translateX(-50%);display:flex;align-items:baseline;gap:6px;padding:9px 12px;font-variant-numeric:tabular-nums}.trip span,.trip small{font-size:10px;color:#b0c5d0;letter-spacing:.1em}.trip strong{font-size:18px}.actions{display:flex;gap:7px}.actions button{width:43px;height:43px;font-size:25px;line-height:1;display:grid;place-items:center}.actions button:active{background:#324a5c}.warning{position:absolute;z-index:5;left:50%;top:19%;transform:translateX(-50%);padding:7px 13px;background:#3f2a16ed;border:1px solid #e4a65a;color:#ffe7b8;border-radius:8px;font-size:11px;text-align:center;max-width:85%}.cockpit{position:absolute;inset:0;pointer-events:none;z-index:2}.dash-surface{position:absolute;bottom:-3%;left:-3%;right:-3%;height:36%;border-radius:48% 48% 0 0 / 29% 29% 0 0;background:linear-gradient(180deg,#626b70 0%,#363f47 5%,#252e36 18%,#10171e 50%,#19232a 100%);box-shadow:0 -3px 8px #16222d50,inset 0 5px 2px #b8c2c12c}.dash-trim{position:absolute;bottom:22%;height:2px;left:0;right:0;background:linear-gradient(90deg,#364955,#c1ccd6 42%,#6c8495 75%,#293b46);opacity:.8}.instrument-cluster{position:absolute;bottom:13%;left:30%;transform:translateX(-50%);width:clamp(180px,29vw,340px);height:clamp(74px,25vh,146px);display:flex;align-items:center;justify-content:center;gap:3px;padding:6px 7px;border-radius:42% 42% 13px 13px / 22% 22% 13px 13px;border:3px solid #333f49;background:radial-gradient(ellipse at 50% 65%,#20303c,#0e141b 72%);box-shadow:0 -3px 0 #0b1118,inset 0 0 12px #000;overflow:hidden}.dial{position:relative;width:33%;aspect-ratio:1}.dial svg{width:100%;height:100%;overflow:visible}.dial-track,.dial-ticks,.redline{fill:none;stroke:#364958;stroke-width:3}.dial-ticks{stroke:#dbe8ee;stroke-width:4;stroke-dasharray:1.2 6.5}.redline{stroke:#db704f;stroke-width:3}.dial g{transform-origin:50px 50px;transform:rotate(-126deg)}.dial g path{stroke:#f4b460;stroke-width:2.5;stroke-linecap:round}.dial g circle{fill:#e8edf0}.dial-label,.rpm-value{position:absolute;left:0;right:0;text-align:center;line-height:1;font-size:clamp(6px,1vw,10px);color:#a8bccb;top:67%}.rpm-value{top:79%;color:#e5eff4;font-variant-numeric:tabular-nums}.speed-display{width:34%;text-align:center;display:flex;flex-direction:column;align-items:center;line-height:1.05;font-variant-numeric:tabular-nums}.instrument-label{font-size:clamp(6px,1vw,10px);letter-spacing:.14em;color:#a1b7c6}.speed-display output{font-weight:750;letter-spacing:-.08em;font-size:clamp(28px,5.7vw,66px);color:#f4fafc;text-shadow:0 0 12px #a4dfff33;padding-right:.08em}.unit{font-size:clamp(8px,1.15vw,12px);color:#a2b6c2}.gear{color:var(--accent);font-size:clamp(10px,1.5vw,17px);margin-top:4px;font-weight:650}.gear b{color:#f3f7fa}.wheel-control{position:absolute;pointer-events:auto;touch-action:none;bottom:-12%;left:max(2%,env(safe-area-inset-left));width:clamp(134px,25vw,280px);height:clamp(134px,25vw,280px);display:grid;place-items:center;cursor:grab;filter:drop-shadow(0 6px 5px #0008)}.wheel-control.held{cursor:grabbing}.wheel-control svg{width:100%;height:100%;transform-origin:center;will-change:transform;pointer-events:none}.steer-hint{position:absolute;top:44%;font-size:clamp(8px,1.2vw,12px);letter-spacing:.08em;font-weight:800;color:#e2eaf0;white-space:nowrap;background:#141c23d9;border-radius:6px;padding:5px 8px;transform:translateY(32px)}.wheel-control.held .steer-hint{opacity:0}.console{position:absolute;bottom:8%;left:49%;width:25%;height:18%;display:flex;align-items:center;gap:6px;padding:4px 8px;background:#131a20;border:2px solid #485762;border-radius:10px;box-shadow:inset 0 0 10px #000}.vent{flex:1;height:60%;border-radius:4px;background:repeating-linear-gradient(0deg,#10171e 0 4px,#687580 4px 5px)}.console-screen{flex:2;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;height:90%;background:#1b2b35;border:1px solid #405766;border-radius:4px;font-size:clamp(6px,1vw,10px);letter-spacing:.08em;gap:5px;color:#8fa9b8}.console-screen b{color:#d6e8ef;font-size:clamp(8px,1.4vw,14px)}.console-screen i{width:45%;height:2px;background:#8bb6c5}.pedals{position:absolute;right:max(3%,env(safe-area-inset-right));bottom:max(3%,env(safe-area-inset-bottom));display:flex;align-items:flex-end;gap:clamp(9px,2vw,25px);pointer-events:auto}.pedal{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;border:1px solid #8d9aa4;background:linear-gradient(155deg,#67757f,#2a343d 60%,#152029);border-radius:12px;box-shadow:0 4px 0 #0c1117,0 5px 13px #0007;width:clamp(57px,9vw,112px);height:clamp(72px,25vh,155px);touch-action:none;font-size:clamp(10px,1.4vw,15px);letter-spacing:.08em}.pedal.gas{height:clamp(83px,30vh,185px);border-color:#a3c3b0}.pedal.brake{border-color:#c5a4a0}.pedal-grip{width:63%;height:55%;border-radius:5px;background:repeating-linear-gradient(0deg,#152029 0 5px,#9ca8ae 5px 7px,#3b4852 7px 10px);box-shadow:inset 0 0 5px #0b1118}.pedal.held{transform:translateY(3px);box-shadow:0 1px 0 #0c1117;background:#385b4a}.pedal.brake.held{background:#78463e}.overlay{position:absolute;inset:0;z-index:10;display:grid;place-items:center;background:linear-gradient(100deg,#111b24ed,#182a36b0 60%,#192a3740);padding:max(12px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));overflow:auto;touch-action:pan-y}.menu{width:min(100%,630px);padding:clamp(14px,4vw,38px);border-left:3px solid var(--accent);background:linear-gradient(90deg,#13212ae0,#13212a18);border-radius:3px 12px 12px 3px}.eyebrow{font-size:clamp(9px,1.35vw,13px);letter-spacing:.18em;color:#a4bac8;font-weight:700}.menu h1{font-size:clamp(36px,9vw,82px);line-height:.96;letter-spacing:-.06em;margin:12px 0;font-weight:850}.menu h1 span{color:var(--accent)}.menu p{font-size:clamp(12px,1.9vw,17px);max-width:420px;line-height:1.5;color:#d2e0e7;margin:10px 0 17px}.menu button{min-width:175px;min-height:44px;background:var(--accent);color:#1e242a;border:0;border-radius:7px;padding:10px 22px;font-size:16px;font-weight:800;box-shadow:0 3px 0 #a77836}.menu button:active{transform:translateY(2px);box-shadow:0 1px 0 #a77836}.menu-hint{font-size:clamp(9px,1.3vw,12px);line-height:1.5;color:#a9bdc8;margin-top:14px}.orientation-hint{display:none;position:absolute;z-index:4;top:15%;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;font-size:11px;background:#14222ce0;padding:8px 10px;border-radius:6px;text-align:center}@media(orientation:portrait){.orientation-hint{display:block}.cockpit .dash-surface{height:31%}.instrument-cluster{left:32%;bottom:13%;height:95px;width:210px}.wheel-control{width:42vw;height:42vw;bottom:0;left:0}.console{display:none}.pedals{right:4%;bottom:4%;gap:10px}.pedal{width:17vw;height:14vh}.pedal.gas{height:18vh}.dash-trim{bottom:20%}.brand{padding:6px}.trip{position:static;transform:none}.topbar{left:8px;right:8px;gap:5px}.actions button{width:38px;height:38px}}@media(max-height:380px) and (orientation:landscape){.menu{padding:10px 20px}.menu h1{font-size:clamp(32px,7vw,58px);margin:7px 0}.menu p{margin:6px 0 10px}.menu-hint{margin-top:9px}.instrument-cluster{bottom:10%}.wheel-control{bottom:-16%}.brand small{display:none}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+
+/* v0.1.2: an original, lightweight cockpit skin. The scene remains visible behind
+   the glass; the instruments and large multitouch controls stay screen-aligned. */
+:root { --accent: #ffca78; --instrument: #b8dce9; }
+.glass-glint {
+  position: absolute; inset: 3% 0 25%;
+  background: linear-gradient(113deg, #e6f4ff13, transparent 19%, transparent 82%, #e6f4ff0a);
+  border-top: 1px solid #e0f2ff25;
+}
+.roof { height: 2.8%; background: linear-gradient(#11161b,#383c40); }
+.pillar { width: 6.5%; background: linear-gradient(90deg,#12171c,#42484d 52%,#25292e 77%,#161c21); }
+.bonnet {
+  position: absolute; bottom: 24%; left: 11%; right: 9%; height: 8%;
+  background: linear-gradient(180deg,#7c99aa,#506e82 35%,#2d4355 90%);
+  clip-path: polygon(9% 62%, 22% 27%, 44% 8%, 57% 8%, 79% 30%, 92% 65%, 100% 100%,0 100%);
+  opacity: .96;
+}
+.dash-surface {
+  height: 33%; border-radius: 45% 43% 0 0 / 20% 20% 0 0;
+  background: radial-gradient(ellipse at 28% 0%, #50565c 0%, transparent 36%),
+    repeating-linear-gradient(117deg,#ffffff03 0 1px,#00000005 1px 3px),
+    linear-gradient(180deg,#454b50 0%,#2c3238 14%,#1c2228 38%,#10161b 42%,#242b31 100%);
+  box-shadow: 0 -2px 0 #131b21,0 -4px 12px #12191d35,inset 0 3px 0 #b2bbc044;
+}
+.dash-trim { bottom: 17%; height: 3px; background: linear-gradient(90deg,#495159,#a8b6bc 38%,#64737d 72%,#242e36); box-shadow: 0 1px 2px #0009; }
+.instrument-cluster {
+  left: 27%; bottom: 12%; width: clamp(174px,26vw,330px); height: clamp(75px,22dvh,145px);
+  padding: 6px 8px; border: 2px solid #414b54; border-radius: 35% 35% 13px 13px / 25% 25% 12px 12px;
+  background: radial-gradient(ellipse at 50% 80%,#23333c,#0a1016 80%);
+  box-shadow: 0 -4px 0 2px #14191f, inset 0 0 13px #000,0 3px 8px #0008;
+}
+.dial-track { stroke: #344752; }
+.dial-ticks { stroke: #b8dce9; stroke-width: 3; }
+.speed-display output { font-size: clamp(29px,4.8vw,62px); letter-spacing: -.06em; }
+.wheel-control {
+  left: 27%; transform: translateX(-50%); bottom: -18%;
+  width: clamp(148px, min(30vw, 52dvh), 310px); height: clamp(148px, min(30vw, 52dvh), 310px);
+  filter: drop-shadow(0 7px 6px #000a);
+}
+.steer-hint { top: 44%; transform: translateY(13px); font-size: 9px; padding: 3px 7px; background: #11181dce; }
+.console { left: 47%; width: 22%; bottom: 7%; height: 17%; border: 1px solid #59636a; background: linear-gradient(#232d34,#10161a); }
+.console-screen { background: radial-gradient(ellipse at 50% 0%,#28434e,#111e27 80%); gap: 2px; }
+.console-screen small { font-size: 6px; color: #7d9ba9; letter-spacing: .14em; }
+.passenger-vent { position: absolute; bottom: 19%; right: 5%; width: 15%; height: 4%; border: 2px solid #545c64; border-radius: 5px; background: repeating-linear-gradient(0deg,#12191f 0 3px,#758087 3px 4px); }
+.pedals { right: max(3%, calc(env(safe-area-inset-right) + 8px)); bottom: max(4%, calc(env(safe-area-inset-bottom) + 5px)); }
+.pedal { width: clamp(59px,8vw,105px); height: clamp(68px,23dvh,150px); background: linear-gradient(145deg,#737e85,#343f48 50%,#1b242c); border-radius: 9px; }
+.pedal.gas { height: clamp(80px,28dvh,175px); }
+.pedal-grip { background: repeating-linear-gradient(0deg,#1a242d 0 5px,#b7c1c4 5px 6px,#57636b 6px 9px); }
+.brand,.trip,.actions button { background: #14222cce; border-color: #e4eef13a; }
+.actions button { min-width: 44px; min-height: 44px; }
+.menu { width: min(100%,580px); background: linear-gradient(105deg,#13212af0,#13212a40); }
+.menu button { border-radius: 8px; }
+@media (orientation: portrait) {
+  .bonnet { bottom: 25%; }
+  .dash-surface { height: 30%; }
+  .instrument-cluster { left: 29%; bottom: 16%; width: clamp(160px,49vw,250px); height: 90px; }
+  .wheel-control { left: 28%; bottom: 0; width: clamp(130px,42vw,235px); height: clamp(130px,42vw,235px); }
+  .pedals { bottom: 4%; }
+  .pedal { width: clamp(56px,17vw,100px); height: 12dvh; }
+  .pedal.gas { height: 15dvh; }
+  .console,.passenger-vent { display: none; }
+  .dash-trim { bottom: 20%; }
+}
+@media (orientation: landscape) and (max-height: 380px) {
+  .instrument-cluster { bottom: 12%; }
+  .wheel-control { bottom: -19%; }
+  .console { bottom: 5%; }
+}
+/* Keep the digital instruments above the wheel rim in compact landscape mode. */
+@media (orientation: portrait) and (max-width: 360px) {
+  .brand { gap: 4px; padding: 5px; font-size: 8px; }
+  .brand-icon { width: 22px; height: 25px; }
+  .brand small { display: none; }
+  .trip { padding: 7px 6px; gap: 3px; }
+  .trip strong { font-size: 14px; }
+  .actions { gap: 4px; }
+}
+@media (orientation: landscape) {
+  .instrument-cluster { bottom: 21%; }
+  .wheel-control {
+    width: clamp(144px, min(29vw, 43dvh), 280px);
+    height: clamp(144px, min(29vw, 43dvh), 280px);
+    bottom: -20%;
+  }
+  .steer-hint { top: 26%; transform: none; }
+}
+
+/* Mobile settings remain scrollable even when driving gestures disable browser panning. */
+#game { touch-action: auto; }
+#view { touch-action: none; }
+.overlay { align-items: safe center; }
+.mobile-settings { margin-top: 12px; max-width: 490px; background: #0d1923b0; border: 1px solid #8aa4b544; border-radius: 9px; }
+.mobile-settings summary { min-height: 44px; padding: 12px; cursor: pointer; font-size: 14px; font-weight: 650; }
+.mobile-settings[open] summary { border-bottom: 1px solid #8aa4b544; }
+.settings-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px 12px; padding: 12px; align-items: end; }
+.setting { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: #d2e0e7; min-width: 0; }
+.setting-actions { display: flex; gap: 5px; }
+.mobile-settings button, .mobile-settings select { min-height: 44px; min-width: 0; width: 100%; border: 1px solid #7892a3; background: #213441; color: #f0f5f7; font: inherit; font-size: 14px; border-radius: 7px; padding: 8px; box-shadow: none; touch-action: manipulation; }
+.mobile-settings button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: #3c3628; }
+.mobile-settings button:active { transform: none; box-shadow: none; }
+.mobile-settings button:disabled { cursor: default; }
+.checkbox-setting { min-height: 44px; flex-direction: row; align-items: center; font-size: 14px; }
+.checkbox-setting input { width: 24px; height: 24px; accent-color: var(--accent); flex: none; }
+.menu .settings-status { margin: 0; padding: 0 12px 10px; font-size: 12px; line-height: 1.4; }
+.settings-status:empty { display: none; }
+.performance, .tilt-notice { position: absolute; z-index: 4; right: max(18px,env(safe-area-inset-right)); top: calc(max(12px,env(safe-area-inset-top)) + 54px); background: #14222cdb; border: 1px solid #b4c8d735; border-radius: 6px; padding: 6px 8px; font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.tilt-notice { right: auto; left: max(18px,env(safe-area-inset-left)); max-width: 45%; color: #ffe2a5; }
+@media (orientation: landscape) and (max-height: 430px) {
+  .menu { padding: 10px 16px; }
+  .menu h1 { font-size: clamp(29px, 9dvh, 46px); }
+  .menu p:not(.settings-status) { margin: 7px 0; }
+  .menu-hint { margin-top: 7px; }
+  .mobile-settings { margin-top: 9px; }
+}
+@media (max-width: 360px) { .settings-grid { grid-template-columns: minmax(0,1fr); } }

@@ -1,0 +1,199 @@
+import * as THREE from 'three';
+import { LANE_WIDTH, ROAD_HALF, roadCenter, roadSlope } from '../core/driving.ts';
+
+import { CHUNK_LENGTH as LENGTH, DELINEATOR_SPACING, gridPositions, roadsideSign, seededRandom } from '../core/scenery.ts';
+import { signTexture, surfaceTexture } from '../rendering/environment.ts';
+const SAMPLE = 4;
+const grass = new THREE.MeshLambertMaterial({ color: 0xffffff });
+const verge = new THREE.MeshLambertMaterial({ color: 0x7c8b68 });
+const asphalt = new THREE.MeshLambertMaterial({ color: 0xb4b4b4 });
+const shoulder = new THREE.MeshLambertMaterial({ color: 0xd1d1d1 });
+const white = new THREE.MeshBasicMaterial({ color: 0xe9ece6, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+const rail = new THREE.MeshLambertMaterial({ color: 0xb0b9bb, side: THREE.DoubleSide });
+const trunk = new THREE.MeshLambertMaterial({ color: 0x79583d });
+const leaf = new THREE.MeshLambertMaterial({ color: 0xffffff });
+const trunkGeometry = new THREE.CylinderGeometry(0.14, 0.22, 2.6, 5);
+const leafGeometry = new THREE.ConeGeometry(1.6, 4.5, 7);
+const postGeometry = new THREE.BoxGeometry(0.13, 0.85, 0.13);
+const postMaterial = new THREE.MeshLambertMaterial({ color: 0x7e8c90 });
+const hillGeometry = new THREE.SphereGeometry(1, 12, 7);
+const hillMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff });
+const dummy = new THREE.Object3D();
+const crownGeometry = new THREE.IcosahedronGeometry(1, 1);
+const delineatorGeometry = new THREE.BoxGeometry(0.13, 1, 0.18);
+const reflectorGeometry = new THREE.BoxGeometry(0.135, 0.24, 0.185);
+const delineatorMaterial = new THREE.MeshLambertMaterial({ color: 0xe9e8df });
+const reflectorMaterial = new THREE.MeshLambertMaterial({ color: 0x24282a });
+const shadowGeometry = new THREE.CircleGeometry(1, 12).rotateX(-Math.PI / 2);
+const shadowMaterial = new THREE.MeshBasicMaterial({ color: 0x344b29, transparent: true, opacity: 0.20, depthWrite: false });
+const signGeometry = new THREE.PlaneGeometry(4.8, 2.4);
+const signBackGeometry = new THREE.BoxGeometry(4.84, 2.44, 0.08);
+const signBackMaterial = new THREE.MeshLambertMaterial({ color: 0x7d8d94 });
+const signPoleGeometry = new THREE.CylinderGeometry(0.075, 0.075, 3.5, 6);
+
+
+/** A strip builder merges all road markings and continuous surfaces into a handful of meshes. */
+class Strip {
+  private positions: number[] = [];
+  private indices: number[] = [];
+  private uvs: number[] = [];
+  constructor(private start: number) {}
+  add(from: number, to: number, left: number, right: number, y: number, yRight = y): void {
+    const steps = Math.max(1, Math.ceil((to - from) / SAMPLE));
+    const base = this.positions.length / 3;
+    for (let i = 0; i <= steps; i++) {
+      const s = from + (to - from) * i / steps;
+      const scale = Math.hypot(1, roadSlope(s));
+      const x = roadCenter(s);
+      this.positions.push(x + left * scale, y, this.start - s, x + right * scale, yRight, this.start - s);
+      // Global UVs remain aligned across chunk boundaries and origin shifts.
+      this.uvs.push((x + left * scale) / 4, s / 4, (x + right * scale) / 4, s / 4);
+      if (i > 0) { const a = base + 2 * (i - 1); this.indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    }
+  }
+  mesh(material: THREE.Material): THREE.Mesh {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(this.uvs, 2));
+    geometry.setIndex(this.indices); geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.userData.ownsGeometry = true;
+    return mesh;
+  }
+}
+function instance(mesh: THREE.InstancedMesh, index: number, x: number, y: number, z: number, sx: number, sy: number, sz: number, rotation = 0): void {
+  dummy.position.set(x, y, z); dummy.rotation.set(0, rotation, 0); dummy.scale.set(sx, sy, sz); dummy.updateMatrix();
+  mesh.setMatrixAt(index, dummy.matrix);
+}
+
+/** Streams a bounded set of road chunks; neighbouring chunks share identical boundary samples. */
+export class Highway {
+  private readonly chunks = new Map<number, THREE.Group>();
+  private readonly signs: Record<'direction' | 'motorway', THREE.MeshBasicMaterial>;
+  constructor(private scene: THREE.Scene) {
+    grass.map = surfaceTexture('grass');
+    asphalt.map = shoulder.map = surfaceTexture('asphalt');
+    this.signs = {
+      direction: new THREE.MeshBasicMaterial({ map: signTexture('direction') }),
+      motorway: new THREE.MeshBasicMaterial({ map: signTexture('motorway') })
+    };
+  }
+  update(progress: number, origin: number): void {
+    const current = Math.floor(progress / LENGTH);
+    for (const [index, group] of this.chunks) {
+      if (index < current - 2 || index > current + 5) {
+        this.scene.remove(group);
+        // Strip geometries are owned by this chunk. Instanced meshes share geometry and materials.
+        group.traverse(obj => { if (obj instanceof THREE.InstancedMesh) obj.dispose(); else if (obj instanceof THREE.Mesh && obj.userData.ownsGeometry) obj.geometry.dispose(); });
+        this.chunks.delete(index);
+      }
+    }
+    for (let index = current - 2; index <= current + 5; index++) {
+      let group = this.chunks.get(index);
+      if (!group) { group = this.create(index); this.chunks.set(index, group); this.scene.add(group); }
+      group.position.z = origin - index * LENGTH;
+    }
+  }
+  private create(index: number): THREE.Group {
+    const group = new THREE.Group();
+    const start = index * LENGTH, end = start + LENGTH;
+    const median = -ROAD_HALF - 2;
+    const otherCenter = -2 * ROAD_HALF - 4.5;
+    const strip = (mat: THREE.Material, l: number, r: number, y: number) => {
+      const s = new Strip(start); s.add(start, end, l, r, y); group.add(s.mesh(mat));
+    };
+    strip(grass, -230, 230, -0.025);
+    strip(verge, -44, 15, 0.001);
+    for (const center of [0, otherCenter]) {
+      strip(shoulder, center - ROAD_HALF - 1, center + ROAD_HALF + 3, 0.015);
+      strip(asphalt, center - ROAD_HALF, center + ROAD_HALF, 0.025);
+    }
+    const markings = new Strip(start);
+    for (const center of [0, otherCenter]) {
+      for (const edge of [-ROAD_HALF, ROAD_HALF]) markings.add(start, end, center + edge - 0.075, center + edge + 0.075, 0.032);
+      for (let s = Math.floor(start / 18) * 18; s < end; s += 18) for (const lane of [-LANE_WIDTH / 2, LANE_WIDTH / 2]) {
+        if (s + 6 > start) markings.add(Math.max(s, start), Math.min(s + 6, end), center + lane - 0.075, center + lane + 0.075, 0.033);
+      }
+    }
+    group.add(markings.mesh(white));
+    const rails = new Strip(start);
+    for (const x of [median, ROAD_HALF + 3.5, otherCenter - ROAD_HALF - 3.5]) {
+      rails.add(start, end, x, x + 0.015, 0.51, 0.79);
+      rails.add(start, end, x - 0.04, x + 0.04, 0.79);
+    }
+    group.add(rails.mesh(rail));
+    const posts = new THREE.InstancedMesh(postGeometry, postMaterial, 3 * 40);
+    for (let i = 0; i < 40; i++) for (let j = 0; j < 3; j++) {
+      const s = start + i * 4;
+      const offset = [median, ROAD_HALF + 3.5, otherCenter - ROAD_HALF - 3.5][j];
+      instance(posts, i * 3 + j, roadCenter(s) + offset * Math.hypot(1, roadSlope(s)), 0.4, start - s, 1, 1, 1);
+    }
+    group.add(posts);
+    // Delineator posts follow a global 50 m grid, not the chunk boundaries.
+    const positions = gridPositions(start, end, DELINEATOR_SPACING);
+    const delineators = new THREE.InstancedMesh(delineatorGeometry, delineatorMaterial, positions.length * 2);
+    const reflectors = new THREE.InstancedMesh(reflectorGeometry, reflectorMaterial, positions.length * 2);
+    positions.forEach((s, i) => {
+      const offsets = [ROAD_HALF + 4.3, otherCenter - ROAD_HALF - 4.3];
+      offsets.forEach((offset, j) => {
+        const x = roadCenter(s) + offset * Math.hypot(1, roadSlope(s));
+        instance(delineators, i * 2 + j, x, 0.5, start - s, 1, 1, 1);
+        instance(reflectors, i * 2 + j, x, 0.79, start - s, 1, 1, 1);
+      });
+    });
+    group.add(delineators, reflectors);
+    const kind = roadsideSign(index);
+    if (kind) {
+      const s = start + 100;
+      const sign = new THREE.Group();
+      sign.position.set(roadCenter(s) + (ROAD_HALF + 7.8) * Math.hypot(1, roadSlope(s)), 0, start - s);
+      sign.rotation.y = -Math.atan(roadSlope(s));
+      const back = new THREE.Mesh(signBackGeometry, signBackMaterial);
+      back.position.set(0, 4.1, 0); sign.add(back);
+      const board = new THREE.Mesh(signGeometry, this.signs[kind]);
+      board.position.set(0, 4.1, 0.05); sign.add(board);
+      for (const x of [-1.7, 1.7]) {
+        const pole = new THREE.Mesh(signPoleGeometry, postMaterial);
+        pole.position.set(x, 1.75, 0); sign.add(pole);
+      }
+      group.add(sign);
+    }
+    const rng = seededRandom(index + 4812);
+    const count = 44;
+    const trunks = new THREE.InstancedMesh(trunkGeometry, trunk, count);
+    const conifers = new THREE.InstancedMesh(leafGeometry, leaf, count / 2);
+    const upperConifers = new THREE.InstancedMesh(leafGeometry, leaf, count / 2);
+    const crowns = new THREE.InstancedMesh(crownGeometry, leaf, count / 2);
+    const shadows = new THREE.InstancedMesh(shadowGeometry, shadowMaterial, count);
+    const palette = [0x355e36, 0x456f3a, 0x577e43, 0x2e5942];
+    for (let i = 0; i < count; i++) {
+      const s = start + rng() * LENGTH;
+      const side = i % 4 < 2 ? 1 : -1;
+      const x = roadCenter(s) + side * ((side > 0 ? 21 : 48) + rng() * 80);
+      const scale = 0.75 + rng() * 1.5;
+      instance(trunks, i, x, 1.3 * scale, start - s, scale, scale, scale);
+      const angle = rng() * Math.PI;
+      const color = new THREE.Color(palette[i % palette.length]);
+      if (i % 2 === 0) {
+        instance(conifers, i / 2, x, 3.1 * scale, start - s, scale, scale, scale, angle);
+        instance(upperConifers, i / 2, x, 4.9 * scale, start - s, scale * .72, scale * .8, scale * .72, angle);
+        conifers.setColorAt(i / 2, color); upperConifers.setColorAt(i / 2, color.clone().multiplyScalar(1.13));
+      } else {
+        const j = (i - 1) / 2;
+        instance(crowns, j, x, 3.5 * scale, start - s, 2.1 * scale, 2.3 * scale, 1.9 * scale, angle);
+        crowns.setColorAt(j, color);
+      }
+      instance(shadows, i, x + scale * 1.3, -0.012, start - s - scale * 1.2, scale * 2.5, 1, scale * 2.0);
+    }
+    group.add(trunks, conifers, upperConifers, crowns, shadows);
+    const hills = new THREE.InstancedMesh(hillGeometry, hillMaterial, 6);
+    for (let i = 0; i < 6; i++) {
+      const s = start + rng() * LENGTH;
+      const side = i % 2 ? 1 : -1;
+      instance(hills, i, roadCenter(s) + side * (125 + rng() * 45), -8, start - s, 45 + rng() * 30, 14 + rng() * 22, 45 + rng() * 40);
+      hills.setColorAt(i, new THREE.Color(i % 2 ? 0x829956 : 0x738d58));
+    }
+    group.add(hills);
+    return group;
+  }
+}

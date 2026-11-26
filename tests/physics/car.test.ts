@@ -1,0 +1,75 @@
+import { before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Car, initializePhysics } from '../../src/physics/car.ts';
+import { MAX_SPEED, roadCenter, roadOffset, roadSlope, STEP } from '../../src/core/driving.ts';
+import type { Controls } from '../../src/core/driving.ts';
+
+const neutral: Controls = { steer: 0, throttle: 0, brake: 0 };
+const gas: Controls = { ...neutral, throttle: 1 };
+const brake: Controls = { ...neutral, brake: 1 };
+before(async () => { await initializePhysics(); });
+function advance(car: Car, seconds: number, input = neutral): void {
+  for (let i = 0; i < Math.round(seconds / STEP); i++) car.step(input);
+}
+function withCar(run: (car: Car) => void): void {
+  const car = new Car();
+  try { advance(car, 1); run(car); } finally { car.dispose(); }
+}
+
+test('suspension settles with four wheels on the ground and finite telemetry', () => withCar(car => {
+  assert.equal(car.groundedWheels, 4);
+  assert.ok(car.body.translation().y > 0.35 && car.body.translation().y < 1);
+  assert.ok(car.telemetry.speed < 1);
+}));
+test('throttle moves toward the windscreen (-Z), shifts gear and increases the odometer', () => withCar(car => {
+  advance(car, 5, gas);
+  assert.ok(car.progress > 20, `progress: ${car.progress}`);
+  assert.ok(car.telemetry.speed > 25, `speed: ${car.telemetry.speed}`);
+  assert.ok(car.telemetry.gear >= 2);
+  assert.ok(car.telemetry.distance >= car.progress - 1);
+}));
+test('positive steering turns right, negative turns left, without lane snapping', () => {
+  for (const steer of [-1, 1]) withCar(car => {
+    advance(car, 2, gas);
+    const x = car.body.translation().x;
+    advance(car, 0.8, { ...gas, steer: steer * 0.65 });
+    const dx = car.body.translation().x - x;
+    assert.ok(dx * steer > 0.15, `steer=${steer}, dx=${dx}`);
+  });
+});
+test('coasting reduces speed, and brake overrides throttle and stops the car', () => withCar(car => {
+  advance(car, 4, gas);
+  const initial = car.telemetry.speed;
+  advance(car, 1);
+  assert.ok(car.telemetry.speed < initial);
+  advance(car, 5, { ...brake, throttle: 1 });
+  assert.ok(car.telemetry.speed < 1, `speed after braking: ${car.telemetry.speed}`);
+}));
+test('recovery restores the right lane without adding teleport distance', () => withCar(car => {
+  advance(car, 2, gas);
+  const distance = car.telemetry.distance, progress = car.progress;
+  car.reset();
+  assert.equal(car.telemetry.speed, 0);
+  assert.equal(car.telemetry.distance, distance);
+  assert.ok(Math.abs(car.progress - progress) < 0.001);
+  assert.ok(Math.abs(roadOffset(car.body.translation().x, progress) - 3.75) < 0.001);
+}));
+test('origin rebasing preserves progress and does not inflate the odometer', () => withCar(car => {
+  const s = 2047.9, slope = roadSlope(s), heading = -Math.atan(slope);
+  car.body.setTranslation({ x: roadCenter(s), y: 0.75, z: -s }, true);
+  car.body.setRotation({ x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) }, true);
+  car.body.setLinvel({ x: slope * 20, y: 0, z: -20 }, true);
+  const distance = car.telemetry.distance;
+  car.step(neutral);
+  assert.ok(car.worldOrigin > 2048);
+  assert.ok(Math.abs(car.body.translation().z) < 0.001);
+  assert.ok(car.progress > s && car.progress < s + 1);
+  assert.ok(car.telemetry.distance - distance < 1);
+}));
+test('speed governor enforces the maximum even with an externally imposed velocity', () => withCar(car => {
+  car.body.setLinvel({ x: 0, y: 0, z: -MAX_SPEED * 1.2 }, true);
+  car.step(gas);
+  assert.ok(car.telemetry.speed <= 190.0001);
+  const v = car.body.linvel();
+  assert.ok(Math.hypot(v.x, v.z) <= MAX_SPEED + 0.0001);
+}));

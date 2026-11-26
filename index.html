@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#17222c" />
+  <meta name="description" content="A mobile-first Autobahn driving adventure." />
+  <title>Autobahn Unlimited — Open Road</title>
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <main id="game" aria-label="Autobahn Unlimited driving game">
+    <div id="view"></div>
+    <div class="windscreen" aria-hidden="true"><div class="pillar left"></div><div class="pillar right"></div><div class="roof"></div><div class="glass-glint"></div></div>
+    <header class="topbar">
+      <div class="brand"><span class="brand-icon" aria-hidden="true">Ⅱ</span><span>AUTOBAHN <b>UNLIMITED</b><small>OPEN ROAD / 03</small></span></div>
+      <div class="trip"><span>TRIP</span><strong id="distance">0.0</strong><small>km</small></div>
+      <div class="actions"><button id="reset" type="button" aria-label="Return to road" title="Return to road">↻</button><button id="pause" type="button" aria-label="Pause game" title="Pause game">Ⅱ</button></div>
+    </header>
+    <div id="performance" class="performance" hidden aria-label="Graphics performance"></div>
+    <div id="tilt-notice" class="tilt-notice" hidden role="status">Tilt unavailable · use the wheel</div>
+    <div id="warning" class="warning" role="status" hidden>OFF ROAD · Slow down or return to the road</div>
+    <section class="cockpit" aria-label="Cockpit instruments and driving controls">
+      <div class="bonnet" aria-hidden="true"></div><div class="dash-surface" aria-hidden="true"></div>
+      <div class="dash-trim" aria-hidden="true"></div><div class="passenger-vent" aria-hidden="true"></div>
+      <div class="instrument-cluster" aria-label="Instrument cluster">
+        <div class="dial rpm-dial"><svg viewBox="0 0 100 100" aria-hidden="true"><path class="dial-track" d="M15 78 A44 44 0 1 1 85 78"/><path class="dial-ticks" d="M15 78 A44 44 0 1 1 85 78"/><path class="redline" d="M88 29 A44 44 0 0 1 85 78"/><g id="rpm-needle"><path d="M50 50 L50 12"/><circle cx="50" cy="50" r="3"/></g></svg><span class="dial-label">RPM × 1000</span><span id="rpm" class="rpm-value">0.9</span></div>
+        <div class="speed-display"><span class="instrument-label">SPEED</span><output id="speed">0</output><span class="unit">km/h</span><span class="gear">D <b id="gear">1</b></span></div>
+        <div class="dial speed-dial"><svg viewBox="0 0 100 100" aria-hidden="true"><path class="dial-track" d="M15 78 A44 44 0 1 1 85 78"/><path class="dial-ticks" d="M15 78 A44 44 0 1 1 85 78"/><g id="speed-needle"><path d="M50 50 L50 12"/><circle cx="50" cy="50" r="3"/></g></svg><span class="dial-label">0 — 190</span><span class="rpm-value">km/h</span></div>
+      </div>
+      <div id="wheel" class="wheel-control" aria-label="Steering wheel. Drag horizontally to steer.">
+        <svg id="wheel-art" viewBox="0 0 220 220" aria-hidden="true">
+          <defs><linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#59616a"/><stop offset=".24" stop-color="#242b32"/><stop offset=".75" stop-color="#10161c"/><stop offset="1" stop-color="#454e57"/></linearGradient><linearGradient id="spoke" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#9aa5af"/><stop offset="1" stop-color="#323d47"/></linearGradient></defs>
+          <circle cx="110" cy="110" r="93" fill="none" stroke="#090d11" stroke-width="29"/>
+          <circle cx="110" cy="110" r="93" fill="none" stroke="url(#rim)" stroke-width="24"/>
+          <circle cx="110" cy="110" r="99" fill="none" stroke="#bac2c6" stroke-opacity=".18" stroke-width="1"/><circle cx="110" cy="110" r="80" fill="none" stroke="#83909a" stroke-opacity=".27" stroke-width="1.5" stroke-dasharray="3 5"/>
+          <path d="M18 90 L82 98 L96 129 L48 119 L24 112 Z M202 90 L138 98 L124 129 L172 119 L196 112 Z M87 133 L97 197 L123 197 L133 133 Z" fill="url(#spoke)" stroke="#111820" stroke-width="3"/>
+          <path d="M22 95 L79 103 L84 116 L27 108 Z M198 95 L141 103 L136 116 L193 108 Z" fill="#1c252e"/>
+          <rect x="78" y="77" width="64" height="66" rx="23" fill="#242d35" stroke="#64717c" stroke-width="2"/>
+          <path d="M96 115 L104 92 H110 L118 115 H112 L110 109 H103 L101 115 Z M105 104 H109 L107 97 Z" fill="#c9d3db"/><path d="M122 94 H127 V115 H122 Z" fill="#c9d3db"/>
+          <path d="M104 18 L116 18" stroke="#e8b65c" stroke-width="8" stroke-linecap="round"/>
+        </svg>
+        <span id="steer-hint" class="steer-hint">‹ STEER ›</span>
+      </div>
+      <div class="console" aria-hidden="true"><div class="vent"></div><div class="console-screen"><span>DRIVE MODE</span><b>COMFORT</b><i></i><small>AUTOBAHN</small></div><div class="vent"></div></div>
+      <div class="pedals"><button class="pedal brake" id="brake" type="button" aria-label="Brake"><span class="pedal-grip"></span><b>BRAKE</b></button><button class="pedal gas" id="gas" type="button" aria-label="Accelerator"><span class="pedal-grip"></span><b>GAS</b></button></div>
+    </section>
+    <div class="orientation-hint">Rotate your phone for a wider driving view.</div>
+    <section class="overlay" id="overlay" aria-label="Game menu">
+      <div class="menu"><div class="eyebrow">DRIVING EXPERIENCE / VERSION 0.1.3</div><h1 id="menu-title">The road<br/>is yours<span>.</span></h1><p id="menu-text">Three lanes. Open skies. Take the wheel and discover the open road.</p><button id="start" type="button" disabled>Preparing your car…</button><details class="mobile-settings" id="settings"><summary>Driving settings</summary>
+        <div class="settings-grid">
+          <div class="setting"><span>Steering mode</span><div class="setting-actions"><button type="button" id="touch-mode" aria-pressed="true">Touch</button><button type="button" id="tilt-mode" aria-pressed="false">Tilt</button></div></div>
+          <label class="setting" for="sensitivity">Steering sensitivity<select id="sensitivity"><option value="gentle">Gentle</option><option value="normal" selected>Normal</option><option value="quick">Quick</option></select></label>
+          <label class="setting" for="quality">Graphics quality<select id="quality"><option value="auto" selected>Automatic</option><option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option></select></label>
+          <label class="setting checkbox-setting"><input type="checkbox" id="show-fps"/> Show frame rate</label>
+          <div class="setting"><button type="button" id="calibrate" disabled>Centre tilt</button></div>
+          <div class="setting"><button type="button" id="fullscreen">Fullscreen</button></div>
+        </div>
+        <p id="tilt-status" class="settings-status" role="status">Touch steering works on all supported devices.</p>
+        <p id="fullscreen-status" class="settings-status" role="status"></p>
+      </details><div class="menu-hint">Touch: drag the wheel and hold the pedals<br/>Keyboard: arrows or WASD · Esc to pause</div></div>
+    </section>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
