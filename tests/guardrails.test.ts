@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OPPOSITE_CENTER, ROAD_HALF } from '../src/core/driving.ts';
 import { CHUNK_LENGTH } from '../src/core/scenery.ts';
-import { GUARDRAIL_OFFSETS, GUARDRAIL_HEIGHT, GUARDRAIL_MAX_COLLIDERS, GUARDRAIL_OVERLAP, ROAD_SAMPLE, guardrailSegment, guardrailWindow, roadX } from '../src/core/guardrails.ts';
+import { GUARDRAIL_OFFSETS, GUARDRAIL_HEIGHT, GUARDRAIL_MAX_COLLIDERS, GUARDRAIL_OVERLAP, ROAD_SAMPLE, guardrailSegment, guardrailSpans, guardrailWindow, roadX } from '../src/core/guardrails.ts';
 
 const near = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
 
@@ -46,7 +46,8 @@ test('streaming stays bounded in either direction and includes the current segme
     const { first, last } = guardrailWindow(progress);
     const current = Math.floor(progress / ROAD_SAMPLE);
     assert.ok(first < current && last > current);
-    assert.equal((last - first + 1) * GUARDRAIL_OFFSETS.length, GUARDRAIL_MAX_COLLIDERS);
+    const count = Array.from({length: last - first + 1}, (_, i) => guardrailSpans(first + i).length).reduce((a,b) => a+b, 0);
+    assert.ok(count <= GUARDRAIL_MAX_COLLIDERS && count >= (last-first+1)*3);
   }
 });
 

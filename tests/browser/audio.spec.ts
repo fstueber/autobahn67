@@ -83,3 +83,23 @@ test('horn and indicator click produce independent procedural effects', async ({
   expect(await peak('relay')).toBeGreaterThan(.0001);
   await page.evaluate('audio.pause()'); await expect.poll(() => page.evaluate('audio.state')).toBe('suspended');
 });
+
+test('refuelling sound uses the existing graph and respects mute and suspension', async ({ page }) => {
+  const modules = await Promise.all(['core/driving.ts', 'core/audio.ts', 'audio/driving-audio.ts'].map(async path => {
+    const source = await readFile(new URL(`../../src/${path}`, import.meta.url), 'utf8');
+    return ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
+      .replace(/^import .*?;\s*$/gm, '').replace(/^export \{\};?\s*$/gm, '').replace(/\bexport /g, '');
+  }));
+  await page.setContent('<button id="activate">Start pump</button><script>' + modules.join('\n') + `
+    window.audio = new DrivingAudio({...DEFAULT_AUDIO});
+    document.querySelector('#activate').onclick=()=>audio.startPump();
+    </script>`);
+  await page.click('#activate'); await expect.poll(() => page.evaluate('audio.state')).toBe('running');
+  await page.evaluate(`() => { window.analyser=audio.context.createAnalyser(); audio.gate.connect(analyser);
+    window.rms=()=>{const d=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(d);return Math.sqrt(d.reduce((a,v)=>a+v*v,0)/d.length);}; }`);
+  await expect.poll(() => page.evaluate<number>('rms()')).toBeGreaterThan(.0001);
+  await page.evaluate('audio.setSettings({...DEFAULT_AUDIO,muted:true})');
+  await expect.poll(() => page.evaluate<number>('rms()')).toBeLessThan(.0001);
+  await page.evaluate('audio.pause()'); await expect.poll(() => page.evaluate('audio.state')).toBe('suspended');
+  expect(await page.evaluate('audio.voiceCount')).toBe(6);
+});

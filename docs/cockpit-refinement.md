@@ -1,21 +1,23 @@
-# Cockpit refinement
+# Compact mobile cockpit
 
-Version 0.3.5 is a presentation and interaction release. The HTML/CSS/SVG cockpit overlays the existing Three.js world; it does not introduce a 3D vehicle interior or modify Rapier, traffic, fuel, temperature, assistance or equipment rules.
+Version 0.4.3+cockpit.4 revises the HTML/CSS/SVG driving overlay. Its design is inspired by contemporary production-car interiors: black instrument housing, restrained metallic trim, a three-spoke steering wheel and physical-style switches. No external assets or 3D interior are required. The driving-view logo and portrait rotation banner have been removed. The steering wheel hub carries a compact Balu wordmark.
 
 ## Layout
 
-Landscape is the primary layout: steering wheel and instrument cluster on the left, foldable control console near the bottom centre, and fuel/condition instruments above the right-hand pedals. Exterior mirrors sit higher to clear the dashboard. Portrait uses a horizontal six-button console and a separate bottom quick-control strip. Landscape keeps the wheel partially cropped to preserve the windscreen.
+Landscape is preferred. The wheel is aligned with the instrument cluster; left/right indicators, horn and cruise cancellation sit in two columns beside it. The trip/route display is inside the cluster, and fuel and condition instruments sit above the pedals. The centre console starts folded. Only pause and road recovery remain in the upper-right corner; the interior mirror stays centred. The slim roof, pillars and dashboard preserve windscreen space.
 
-The Drive, Lights and Cruise banks remain mutually exclusive. The game opens with Drive visible. Tap the selected bank again to fold it; tap any bank to reopen it. All state remains unchanged when switching banks. The bank tabs expose their expanded state and refer to the associated controls via `aria-controls`.
+Portrait keeps the wheel below the instruments, quick controls in a bottom row and the folded console on the passenger side. Opening a console temporarily places its six controls above the cluster. All buttons retain at least 44 × 44 CSS pixel touch targets. The wheel is partially cropped in landscape, but its visible portion remains a touch target. Safe-area insets are used when positioning the main controls.
 
-## Quick controls
+## Operation
 
-Left indicator, horn, right indicator and cruise cancel are always reachable independently of the selected bank. These are screen-aligned controls beside the wheel, not buttons rotating with the wheel. They share the original equipment and cruise handlers, including pointer ownership, interruption handling, manual override and state synchronization. A second thumb can operate them without taking ownership of the steering or pedal pointer.
+Tap Drive, Lights or Cruise to open the corresponding panel; tap it again to fold it. The selected transmission, lighting and assistance states do not change when opening or closing panels. The steering-column shortcuts stay available. The tabs expose their expanded state and point to the relevant panel via `aria-controls`.
 
-## Instruments
-
-The speedometer and tachometer use bounded needle angles and labelled scales. The speed, gear, current assistance state, fuel, estimated range, average consumption, condition and coolant temperature remain visible when the console is folded. Existing instrument warnings and sounds are retained. Controls are styled as physical buttons with distinct active states and keyboard focus indicators.
+The speedometer, RPM, gear, cruise target, equipment lamps, route, distance, fuel level, range, consumption, condition and coolant temperature remain visible. Driving physics, traffic, damage, service transactions, sounds and keyboard shortcuts are unchanged.
 
 ## Validation
 
-120 dependency-free unit tests pass. Static Chromium layout checks cover 874×402, 667×375, 568×320, 390×844, 320×568 and 1280×720 with all three banks and the folded state. Hit targets, overlap, text overflow and sample high-speed/warning readings were checked. Browser regression tests also exercise real quick-control state synchronization and cancellation, but require the full dependencies and production build to run. Actual mobile safe-area insets, visual quality in the running 3D world and ergonomics require device testing. No new runtime dependencies are needed.
+The static HTML/CSS checks exercise eight viewport sizes and four console states, checking actual pointer hit targets, minimum dimensions, mirror aperture bounds, component overlap and long instrument readings. The 152 existing dependency-free unit tests pass. Full WebGL/Rapier runtime and device ergonomics require local testing.
+
+## Mirror visibility
+
+The mirror render targets are composited into the main WebGL canvas behind the cockpit overlay. The mirror housings must remain transparent, with the rim drawn using an inset shadow. Only the glass placeholder is opaque before the first mirror render. Pixel-level browser checks verify both states across compact portrait and landscape layouts.

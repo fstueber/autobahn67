@@ -45,6 +45,16 @@ export function signTexture(kind: SignKind): THREE.CanvasTexture {
       ctx.fillText('Berlin', 30, 115); ctx.fillText('Leipzig', 30, 184);
       ctx.beginPath(); ctx.moveTo(425, 40); ctx.lineTo(470, 92); ctx.lineTo(440, 92); ctx.lineTo(440, 211);
       ctx.lineTo(410, 211); ctx.lineTo(410, 92); ctx.lineTo(380, 92); ctx.closePath(); ctx.fill();
+    } else if (kind !== 'motorway') {
+      ctx.textAlign = 'left'; ctx.font = 'bold 50px sans-serif';
+      ctx.fillText(kind === 'merge' ? 'Autobahn' : 'Rastplatz', 28, 83);
+      ctx.font = 'bold 36px sans-serif';
+      ctx.fillText(kind === 'exit' ? '200 m' : kind === 'exit-now' ? 'Ausfahrt' : kind === 'service' ? 'Tankstelle' : 'Einfahrt', 28, 168);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 15; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      if (kind === 'exit' || kind === 'exit-now') { ctx.moveTo(405, 207); ctx.lineTo(468, 135); ctx.moveTo(415, 135); ctx.lineTo(468, 135); ctx.lineTo(468, 188); }
+      else { ctx.moveTo(442, 207); ctx.lineTo(442, 126); ctx.moveTo(410, 157); ctx.lineTo(442, 126); ctx.lineTo(474, 157); }
+      ctx.stroke();
     } else {
       // Stylized motorway pictogram, drawn from basic shapes.
       ctx.beginPath(); ctx.moveTo(185, 35); ctx.lineTo(220, 35); ctx.lineTo(195, 218); ctx.lineTo(126, 218); ctx.closePath(); ctx.fill();

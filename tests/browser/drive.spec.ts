@@ -165,7 +165,7 @@ test('mirror apertures fit the cockpit without blocking primary controls', async
     const issues = await page.evaluate(() => {
       const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
       const overlap = (a: DOMRect, b: DOMRect) => Math.min(a.right,b.right)>Math.max(a.left,b.left) && Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top);
-      const controls = ['#wheel','#gas','#brake','#reset','#pause','.trip','.brand'];
+      const controls = ['#wheel','#gas','#brake','#reset','#pause','.trip'];
       const issues: string[] = [];
       for (const id of ['rear','left','right']) {
         const glass = rect(`#mirror-${id} .mirror-glass`);
@@ -175,6 +175,45 @@ test('mirror apertures fit the cockpit without blocking primary controls', async
       return issues;
     });
     expect(issues, `${width}x${height}`).toEqual([]);
+  }
+});
+
+// A ready CSS aperture must reveal the shared canvas; a loading aperture must
+// hide it. Checking class names or bounding boxes alone misses opaque ancestors.
+test('mirror housings reveal actual canvas pixels only when ready', async ({ page }) => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
+  await page.setContent(html.replace('<link rel="stylesheet" href="/src/styles.css" />', `<style>${css}</style>`)
+    .replace('<script type="module" src="/src/main.ts"></script>', ''));
+  await page.evaluate(() => {
+    document.getElementById('overlay')!.hidden = true;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    document.getElementById('view')!.append(canvas);
+  });
+  for (const [width, height] of [[874,402],[667,375],[568,320],[390,844],[320,568],[1280,720],[1024,768],[844,390]]) {
+    await page.setViewportSize({ width, height });
+    for (const ready of [false, true]) {
+      await page.evaluate(value => document.querySelectorAll('.mirror').forEach(el => el.classList.toggle('mirror-ready', value)), ready);
+      const capture = async (color: string) => {
+        await page.evaluate(value => {
+          const context = document.querySelector<HTMLCanvasElement>('#view canvas')!.getContext('2d')!;
+          context.fillStyle = value;
+          context.fillRect(0, 0, 1, 1);
+        }, color);
+        const images: Buffer[] = [];
+        for (const id of ['rear', 'left', 'right']) {
+          const r = (await page.locator(`#mirror-${id} .mirror-glass`).boundingBox())!;
+          images.push(await page.screenshot({ clip: { x: Math.floor(r.x + r.width / 2) - 4, y: Math.floor(r.y + r.height / 2) - 4, width: 8, height: 8 } }));
+        }
+        return images;
+      };
+      const pink = await capture('#e52c83'), green = await capture('#19d76a');
+      for (let i = 0; i < pink.length; i++) {
+        expect(pink[i].equals(green[i]), `${width}x${height} mirror ${i}, ready=${ready}`).toBe(!ready);
+      }
+    }
   }
 });
 
@@ -251,6 +290,7 @@ test('vehicle operation controls fit all cockpit layouts', async ({ page }) => {
   await page.setContent(html.replace('<link rel="stylesheet" href="/src/styles.css" />', `<style>${css}</style>`)
     .replace('<script type="module" src="/src/main.ts"></script>', ''));
   await page.locator('#overlay').evaluate(el => { (el as HTMLElement).hidden = true; });
+  await page.evaluate(() => { document.querySelector<HTMLElement>('.vehicle-controls')!.dataset.bank = 'drive'; document.getElementById('drive-bank')!.hidden = false; });
   for (const [width, height] of [[874,402],[667,375],[568,320],[390,844],[320,568],[1280,720]]) {
     await page.setViewportSize({ width, height });
     const issues = await page.evaluate(() => {
@@ -261,7 +301,7 @@ test('vehicle operation controls fit all cockpit layouts', async ({ page }) => {
         const r = button.getBoundingClientRect();
         if (r.width<44 || r.height<44 || r.left<0 || r.right>innerWidth || r.top<0 || r.bottom>innerHeight) issues.push(`invalid target ${button.id}`);
       }
-      for (const el of document.querySelectorAll('#wheel,#gas,#brake,.instrument-cluster,.mirror-glass,.fuel-console,.trip,.brand,#reset,#pause')) {
+      for (const el of document.querySelectorAll('#wheel,#gas,#brake,.instrument-cluster,.mirror-glass,.fuel-console,#reset,#pause')) {
         if (overlap(panel,el.getBoundingClientRect())) issues.push(`operation panel overlaps ${el.id || el.className}`);
       }
       return issues;
@@ -274,6 +314,7 @@ test('selector and ignition interlocks work with keyboard brake and secondary to
   await page.goto('/');
   await expect(page.locator('#start')).toHaveText(/Start driving/);
   await page.locator('#start').click();
+  await page.locator('#drive-panel-tab').click();
   for (const [id, gear] of [['n', 'N'], ['p', 'P'], ['r', 'R'], ['d', 'D1']]) {
     await page.locator(`#select-${id}`).click();
     await expect(page.locator(`#select-${id}`)).toHaveAttribute('aria-pressed', 'true');
@@ -325,6 +366,7 @@ test('three control banks fit all cockpit layouts', async ({ page }) => {
     for (const bank of [0,1,2]) {
       const issues = await page.evaluate(bank => {
         document.getElementById('overlay')!.hidden = true;
+        document.querySelector<HTMLElement>('.vehicle-controls')!.dataset.bank = ['drive','equipment','cruise'][bank];
         ['.operation-panel','.equipment-panel','.cruise-panel'].forEach((selector,i) => { document.querySelector<HTMLElement>(selector)!.hidden = i !== bank; });
         const panel = document.querySelector('.vehicle-controls')!.getBoundingClientRect();
         const overlaps = (r: DOMRect) => Math.min(r.right,panel.right)>Math.max(r.left,panel.left) && Math.min(r.bottom,panel.bottom)>Math.max(r.top,panel.top);
@@ -334,7 +376,7 @@ test('three control banks fit all cockpit layouts', async ({ page }) => {
           const r = el.getBoundingClientRect();
           if (r.width<44 || r.height<44 || r.left<0 || r.right>innerWidth || r.top<0 || r.bottom>innerHeight) issues.push(`invalid target ${el.id}`);
         }
-        for (const el of document.querySelectorAll('#wheel,#gas,#brake,.instrument-cluster,.mirror-glass,.fuel-console,.trip,.brand,#reset,#pause,.orientation-hint')) {
+        for (const el of document.querySelectorAll('#wheel,#gas,#brake,.instrument-cluster,.mirror-glass,.fuel-console,#reset,#pause')) {
           if (el.getClientRects().length && overlaps(el.getBoundingClientRect())) issues.push(`overlap ${el.id || el.className}`);
         }
         return issues;
@@ -397,6 +439,9 @@ test('vehicle condition is visible and healthy cars cannot request emergency rep
 test('folded cockpit keeps quick controls available and in sync with equipment and assistance', async ({ page }) => {
   await page.goto('/'); await expect(page.locator('#start')).toHaveText(/Start driving/);
   await page.locator('#start').click();
+  await expect(page.locator('#drive-panel-tab')).toHaveAttribute('aria-expanded', 'false');
+  await page.locator('#drive-panel-tab').click();
+  await expect(page.locator('#drive-bank')).toBeVisible();
   await page.locator('#drive-panel-tab').click();
   await expect(page.locator('#drive-panel-tab')).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('#drive-bank')).toBeHidden();
@@ -425,7 +470,15 @@ test('all four cockpit layouts keep quick controls and instruments unobstructed'
   const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
   await page.setContent(html.replace('<link rel="stylesheet" href="/src/styles.css" />', `<style>${css}</style>`)
     .replace('<script type="module" src="/src/main.ts"></script>', ''));
-  for (const [width, height] of [[874,402],[667,375],[568,320],[390,844],[320,568],[1280,720]]) {
+  await expect(page.locator('.brand,.brand-icon')).toHaveCount(0);
+  await expect(page.locator('.instrument-cluster .trip')).toHaveCount(1);
+  await expect(page.locator('.vehicle-controls')).toHaveAttribute('data-bank', 'closed');
+  // Long values must fit the compact cluster without hiding warnings or the trip.
+  await page.evaluate(() => {
+    const readings = { speed:'190', gear:'D6', 'cruise-status':'ACC 190', rpm:'6.6', 'route-label':'REPAIR', distance:'99999.9', 'fuel-status':'LOW FUEL', 'fuel-litres':'50.0', 'fuel-range':'1666', 'fuel-average':'23.5', 'condition-health':'100%', 'condition-temperature':'125°C', 'condition-lamp':'STOP' };
+    for (const [id,value] of Object.entries(readings)) document.getElementById(id)!.textContent = value;
+  });
+  for (const [width, height] of [[874,402],[667,375],[568,320],[390,844],[320,568],[1280,720],[844,390],[640,360]]) {
     await page.setViewportSize({width,height});
     for (const bank of ['drive','equipment','cruise','closed']) {
       const issues = await page.evaluate(bank => {
@@ -445,15 +498,68 @@ test('all four cockpit layouts keep quick controls and instruments unobstructed'
           const hit = document.elementFromPoint(r.x+r.width/2, Math.max(r.top,0)+visibleHeight/2);
           if (r.width<44 || visibleHeight<44 || r.left<0 || r.right>innerWidth || !hit?.closest(`#${el.id}`)) issues.push(`invalid target ${el.id}`);
         }
-        const groups = [...document.querySelectorAll('.vehicle-controls,.stalk-controls,.fuel-console,.instrument-cluster,#wheel,#gas,#brake,.mirror-glass,.brand,.trip,#reset,#pause,.orientation-hint')].filter(visible);
+        const groups = [...document.querySelectorAll('.vehicle-controls,.stalk-controls button,.fuel-console,.instrument-cluster,#wheel,#gas,#brake,.mirror-glass,#reset,#pause')].filter(visible);
         for (let i=0;i<groups.length;i++) for (let j=i+1;j<groups.length;j++) {
           const a=groups[i].getBoundingClientRect(), b=groups[j].getBoundingClientRect();
           if (Math.min(a.right,b.right)>Math.max(a.left,b.left)+.1 && Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+.1) issues.push(`overlap ${groups[i].id || groups[i].className} / ${groups[j].id || groups[j].className}`);
         }
-        for (const el of document.querySelectorAll('.fuel-heading,.fuel-details,.condition-details')) if (el.scrollWidth>el.clientWidth+1) issues.push(`clipped ${el.className}`);
+        for (const el of document.querySelectorAll('.fuel-heading,.fuel-details,.condition-details,.speed-display,.gear,.trip')) if (el.scrollWidth>el.clientWidth+1) issues.push(`clipped ${el.className}`);
+        for (const el of document.querySelectorAll('.mirror-glass')) {
+          const r = el.getBoundingClientRect();
+          if (r.left<0 || r.right>innerWidth || r.top<0 || r.bottom>innerHeight || r.width<40 || r.height<20) issues.push('mirror aperture out of bounds');
+        }
         return issues;
       },bank);
       expect(issues, `${width}x${height} ${bank}`).toEqual([]);
+    }
+  }
+});
+
+test('pump panel stays hidden outside service and fits small scrollable menus', async ({ page }) => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
+  await page.setContent(html.replace(/<script[^>]*>.*?<\/script>/gs, '').replace(/<link[^>]*rel="stylesheet"[^>]*>/g, '').replace('</head>', '<style>'+css+'</style></head>'));
+  await expect(page.locator('#pump-panel')).toBeHidden();
+  await page.evaluate(() => {
+    document.getElementById('pump-panel')!.hidden = false;
+    document.getElementById('pump-controls')!.hidden = false;
+    document.getElementById('menu-title')!.textContent = 'Petrol station.';
+    document.getElementById('pump-message')!.textContent = 'Choose an amount or fill your tank.';
+  });
+  for (const [width,height] of [[874,402],[667,375],[568,320],[390,844],[320,568],[1280,720]]) {
+    await page.setViewportSize({width,height});
+    for (const id of ['pump-amount','pump-start','pump-stop']) {
+      const control = page.locator('#'+id);
+      await control.evaluate(el => el.scrollIntoView({block:'center'}));
+      const rect = (await control.boundingBox())!;
+      expect(rect.width).toBeGreaterThanOrEqual(44); expect(rect.height).toBeGreaterThanOrEqual(44);
+      expect(rect.x).toBeGreaterThanOrEqual(0); expect(rect.x+rect.width).toBeLessThanOrEqual(width+1);
+      expect(rect.y).toBeGreaterThanOrEqual(-1); expect(rect.y+rect.height).toBeLessThanOrEqual(height+1);
+    }
+  }
+});
+
+test('workshop panel is initially hidden and its controls fit small scrollable menus', async ({ page }) => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
+  await page.setContent(html.replace(/<script[^>]*>.*?<\/script>/gs, '').replace(/<link[^>]*rel="stylesheet"[^>]*>/g, '').replace('</head>', '<style>'+css+'</style></head>'));
+  await expect(page.locator('#workshop-panel')).toBeHidden();
+  await page.evaluate(() => {
+    document.getElementById('workshop-panel')!.hidden=false;
+    document.getElementById('menu-title')!.textContent='Repair workshop.';
+    document.getElementById('workshop-message')!.textContent='Inspection complete. Start a full service.';
+    document.getElementById('workshop-inspection')!.textContent='Engine disabled. Damage detected. Cooling required.';
+  });
+  for (const [width,height] of [[874,402],[667,375],[568,320],[390,844],[320,568],[1280,720]]) {
+    await page.setViewportSize({width,height});
+    for(const id of ['workshop-start','workshop-stop']) {
+      const control=page.locator('#'+id); await control.evaluate(el=>el.scrollIntoView({block:'center'}));
+      const rect=(await control.boundingBox())!;
+      expect(rect.width).toBeGreaterThanOrEqual(44); expect(rect.height).toBeGreaterThanOrEqual(44);
+      expect(rect.x).toBeGreaterThanOrEqual(0); expect(rect.x+rect.width).toBeLessThanOrEqual(width+1);
+      expect(rect.y).toBeGreaterThanOrEqual(-1); expect(rect.y+rect.height).toBeLessThanOrEqual(height+1);
     }
   }
 });

@@ -18,8 +18,6 @@
       <div id="mirror-right" class="mirror right-mirror" role="img" aria-label="Right exterior mirror"><div class="mirror-glass"></div></div>
     </div>
     <header class="topbar">
-      <div class="brand"><span class="brand-icon" aria-hidden="true">Ⅱ</span><span>AUTOBAHN <b>UNLIMITED</b><small>OPEN ROAD / 03</small></span></div>
-      <div class="trip"><span>TRIP</span><strong id="distance">0.0</strong><small>km</small></div>
       <div class="actions"><button id="reset" type="button" aria-label="Return to road" title="Return to road">↻</button><button id="pause" type="button" aria-label="Pause game" title="Pause game">Ⅱ</button></div>
     </header>
     <div id="performance" class="performance" hidden aria-label="Graphics performance"></div>
@@ -29,9 +27,10 @@
       <div class="bonnet" aria-hidden="true"></div><div class="dash-surface" aria-hidden="true"></div>
       <div class="dash-trim" aria-hidden="true"></div><div class="passenger-vent" aria-hidden="true"></div>
       <div class="instrument-cluster" aria-label="Instrument cluster">
-        <div class="dial rpm-dial"><svg viewBox="0 0 100 100" aria-hidden="true"><path class="dial-track" d="M15 78 A44 44 0 1 1 85 78"/><path class="dial-ticks" d="M15 78 A44 44 0 1 1 85 78"/><path class="redline" d="M88 29 A44 44 0 0 1 85 78"/><g class="dial-numbers"><text x="16" y="74">0</text><text x="50" y="14">3.3</text><text x="84" y="74">6.6</text></g><g id="rpm-needle"><path d="M50 50 L50 12"/><circle cx="50" cy="50" r="3"/></g></svg><span class="dial-label">RPM × 1000</span><span id="rpm" class="rpm-value">0.9</span></div>
+        <div class="dial rpm-dial"><svg viewBox="0 0 100 100" aria-hidden="true"><path class="dial-track" d="M15 78 A44 44 0 1 1 85 78"/><path class="dial-ticks" d="M15 78 A44 44 0 1 1 85 78"/><path class="redline" d="M88 29 A44 44 0 0 1 85 78"/><g class="dial-numbers"><text x="16" y="74">0</text><text x="50" y="14">3.3</text><text x="84" y="74">6.6</text></g><g id="rpm-needle"><path d="M50 50 L50 12"/><circle cx="50" cy="50" r="3"/></g></svg><span class="dial-label">×1000</span><span id="rpm" class="rpm-value">0.9</span></div>
         <div class="speed-display"><span class="equipment-status" id="equipment-status" role="img" aria-label="Lights and indicators off"><span id="signal-left-lamp" aria-hidden="true">←</span><span id="beam-lamp" aria-hidden="true">☼</span><span id="signal-right-lamp" aria-hidden="true">→</span></span><output id="speed">0</output><span class="unit">km/h</span><span class="gear"><b id="gear">D1</b> <span id="cruise-status" aria-label="Cruise control standby">CC —</span></span></div>
         <div class="dial speed-dial"><svg viewBox="0 0 100 100" aria-hidden="true"><path class="dial-track" d="M15 78 A44 44 0 1 1 85 78"/><path class="dial-ticks" d="M15 78 A44 44 0 1 1 85 78"/><g class="dial-numbers"><text x="16" y="74">0</text><text x="50" y="14">95</text><text x="84" y="74">190</text></g><g id="speed-needle"><path d="M50 50 L50 12"/><circle cx="50" cy="50" r="3"/></g></svg><span class="dial-label">0 — 190</span><span class="rpm-value">km/h</span></div>
+        <div class="trip"><span id="route-label">TRIP</span><strong id="distance">0.0</strong><small>km</small></div>
       </div>
       <div id="wheel" class="wheel-control" aria-label="Steering wheel. Drag horizontally to steer.">
         <svg id="wheel-art" viewBox="0 0 220 220" aria-hidden="true">
@@ -42,7 +41,7 @@
           <path d="M18 90 L82 98 L96 129 L48 119 L24 112 Z M202 90 L138 98 L124 129 L172 119 L196 112 Z M87 133 L97 197 L123 197 L133 133 Z" fill="url(#spoke)" stroke="#111820" stroke-width="3"/>
           <path d="M22 95 L79 103 L84 116 L27 108 Z M198 95 L141 103 L136 116 L193 108 Z" fill="#1c252e"/>
           <rect x="78" y="77" width="64" height="66" rx="23" fill="#242d35" stroke="#64717c" stroke-width="2"/>
-          <path d="M96 115 L104 92 H110 L118 115 H112 L110 109 H103 L101 115 Z M105 104 H109 L107 97 Z" fill="#c9d3db"/><path d="M122 94 H127 V115 H122 Z" fill="#c9d3db"/>
+          <text x="110" y="115" text-anchor="middle" font-family="system-ui, sans-serif" font-size="18" font-weight="700" letter-spacing="0.5" fill="#d9dfe4">Balu</text>
           <path d="M104 18 L116 18" stroke="#e8b65c" stroke-width="8" stroke-linecap="round"/>
         </svg>
         <span id="steer-hint" class="steer-hint">‹ STEER ›</span>
@@ -59,9 +58,9 @@
         <div class="fuel-details"><span>RANGE <b id="fuel-range">150</b> km</span><span><b id="fuel-average">8.0</b> L/100 km</span></div>
         <div class="condition-details"><span class="condition-reading"><span class="condition-icon" aria-hidden="true">◇</span><span id="condition-health" aria-label="Vehicle condition">100%</span></span><span class="condition-reading"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 10V3a2 2 0 0 1 4 0v7a3 3 0 1 1-4 0zM8 5v7"/></svg><span id="condition-temperature" aria-label="Coolant temperature">85°C</span></span><span id="condition-lamp" aria-label="Vehicle condition normal">OK</span></div>
       </div>
-      <div class="vehicle-controls" data-bank="drive">
-        <div class="vehicle-tabs" role="group" aria-label="Cockpit controls"><button type="button" id="drive-panel-tab" aria-controls="drive-bank" aria-expanded="true" aria-pressed="true">Drive</button><button type="button" id="equipment-panel-tab" aria-controls="equipment-bank" aria-expanded="false" aria-pressed="false">Lights</button><button type="button" id="cruise-panel-tab" aria-controls="cruise-bank" aria-expanded="false" aria-pressed="false">Cruise</button></div>
-      <div class="operation-panel" id="drive-bank" role="group" aria-label="Vehicle operation">
+      <div class="vehicle-controls" data-bank="closed">
+        <div class="vehicle-tabs" role="group" aria-label="Cockpit controls"><button type="button" id="drive-panel-tab" aria-controls="drive-bank" aria-expanded="false" aria-pressed="false">Drive</button><button type="button" id="equipment-panel-tab" aria-controls="equipment-bank" aria-expanded="false" aria-pressed="false">Lights</button><button type="button" id="cruise-panel-tab" aria-controls="cruise-bank" aria-expanded="false" aria-pressed="false">Cruise</button></div>
+      <div class="operation-panel" id="drive-bank" role="group" aria-label="Vehicle operation" hidden>
         <button type="button" id="select-p" data-selector="P" aria-label="Select park" aria-pressed="false">P</button>
         <button type="button" id="select-r" data-selector="R" aria-label="Select reverse" aria-pressed="false">R</button>
         <button type="button" id="ignition" aria-label="Stop engine" aria-pressed="true">STOP</button>
@@ -87,9 +86,20 @@
       </div></div>
       <div class="pedals"><button class="pedal brake" id="brake" type="button" aria-label="Brake"><span class="pedal-grip"></span><b>BRAKE</b></button><button class="pedal gas" id="gas" type="button" aria-label="Accelerator"><span class="pedal-grip"></span><b>GAS</b></button></div>
     </section>
-    <div class="orientation-hint">Rotate your phone for a wider driving view.</div>
+    
     <section class="overlay" id="overlay" aria-label="Game menu">
-      <div class="menu"><div class="eyebrow">DRIVING EXPERIENCE / VERSION 0.3.5 · COCKPIT REFINEMENT</div><h1 id="menu-title">The road<br/>is yours<span>.</span></h1><p id="menu-text">Three lanes. Overtaking traffic. Check your mirrors, manage your fuel and discover the open road.</p><button id="start" type="button" disabled>Preparing your car…</button><button id="assistance" type="button" hidden>Roadside assistance · +5 L</button><button id="repair" type="button" hidden>Emergency repair</button><details class="mobile-settings" id="settings"><summary>Driving settings</summary>
+      <div class="menu"><div class="eyebrow">DRIVING EXPERIENCE / VERSION 0.4.3 · REPAIR WORKSHOPS</div><h1 id="menu-title">The road<br/>is yours<span>.</span></h1><p id="menu-text">Three lanes. Overtaking traffic. Check your mirrors, manage your fuel and maintain your car at service areas.</p><button id="start" type="button" disabled>Preparing your car…</button><button id="assistance" type="button" hidden>Roadside assistance · +5 L</button><button id="repair" type="button" hidden>Emergency repair</button><section id="pump-panel" class="pump-panel" hidden aria-labelledby="pump-title">
+          <h2 id="pump-title">Petrol pump</h2><p id="pump-message" role="status"></p>
+          <div id="pump-controls" hidden><div class="pump-meters"><div><small>DELIVERED</small><strong><span id="pump-delivered">0.00</span> L</strong></div><div><small>TANK</small><strong><span id="pump-tank">12.0</span> / 50 L</strong></div></div>
+          <progress id="pump-progress" max="1" value="0" aria-label="Refuelling progress"></progress>
+          <label for="pump-amount">Amount of petrol</label><select id="pump-amount"><option value="5">5 litres</option><option value="10">10 litres</option><option value="20">20 litres</option><option value="full" selected>Fill tank</option></select>
+          <div class="pump-actions"><button type="button" id="pump-start">Start refuelling</button><button type="button" id="pump-stop" disabled>Stop refuelling</button></div><small>Free fuel · Engine stays off</small></div>
+        </section><section id="workshop-panel" class="pump-panel" hidden aria-labelledby="workshop-title">
+          <h2 id="workshop-title">Repair workshop</h2><p id="workshop-message" role="status"></p>
+          <div class="pump-meters"><div><small>CONDITION</small><strong id="workshop-health">100%</strong></div><div><small>COOLANT</small><strong id="workshop-temperature">85°C</strong></div><div><small>ENGINE POWER</small><strong id="workshop-power">100%</strong></div><div><small>TIRE GRIP</small><strong id="workshop-grip">100%</strong></div></div>
+          <p id="workshop-inspection"></p><progress id="workshop-progress" max="1" value="0" aria-label="Repair progress"></progress>
+          <div class="pump-actions"><button type="button" id="workshop-start">Start repair</button><button type="button" id="workshop-stop" disabled>Stop repair</button></div><small>Free service · Fuel unchanged · Engine stays off</small>
+        </section><details class="mobile-settings" id="settings"><summary>Driving settings</summary>
         <div class="settings-grid">
           <div class="setting"><span>Steering mode</span><div class="setting-actions"><button type="button" id="touch-mode" aria-pressed="true">Touch</button><button type="button" id="tilt-mode" aria-pressed="false">Tilt</button></div></div>
           <label class="setting" for="sensitivity">Steering sensitivity<select id="sensitivity"><option value="gentle">Gentle</option><option value="normal" selected>Normal</option><option value="quick">Quick</option></select></label>
@@ -109,7 +119,7 @@
           <label class="setting audio-slider" for="audio-traffic"><span>Traffic <output id="audio-traffic-value" for="audio-traffic">55%</output></span><input type="range" id="audio-traffic" min="0" max="100" step="5" value="55"/></label>
           <label class="setting audio-slider" for="audio-effects"><span>Road & effects <output id="audio-effects-value" for="audio-effects">55%</output></span><input type="range" id="audio-effects" min="0" max="100" step="5" value="55"/></label>
         </div><p id="audio-status" class="settings-status" role="status">Sound starts when you start or resume driving.</p>
-      </details><div class="menu-hint">Touch: drag the wheel and hold the pedals<br/>Tap the active control bank again to fold it away. Indicators, horn and cruise cancel remain beside the wheel.<br/>Release the accelerator to select P/R/N/D; stop for P, R or D. Stop in P or N and hold the brake to switch the engine off or on.<br/>Keyboard: arrows or WASD · 1–4: P/R/N/D (also P/R/N keys) · I: ignition · B: parking brake · Q/E: indicators · X: hazards · L/K: low/high beam · H: horn · Esc: pause</div></div>
+      </details><div class="menu-hint">Touch: drag the wheel and hold the pedals<br/>Tap Drive, Lights or Cruise to open the console; tap again to fold it away. Landscape gives the widest driving view. Indicators, horn and cruise cancel remain beside the wheel.<br/>Release the accelerator to select P/R/N/D; stop for P, R or D. Stop in P or N and hold the brake to switch the engine off or on.<br/>Keyboard: arrows or WASD · 1–4: P/R/N/D (also P/R/N keys) · I: ignition · B: parking brake · Q/E: indicators · X: hazards · L/K: low/high beam · H: horn · Esc: pause</div></div>
     </section>
   </main>
   <script type="module" src="/src/main.ts"></script>

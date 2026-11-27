@@ -1,8 +1,11 @@
+import { addServiceModels } from '../rendering/service-models.ts';
 import * as THREE from 'three';
 import { LANE_WIDTH, OPPOSITE_CENTER, ROAD_HALF, roadCenter, roadSlope } from '../core/driving.ts';
 
 import { CHUNK_LENGTH as LENGTH, DELINEATOR_SPACING, gridPositions, roadsideSign, seededRandom } from '../core/scenery.ts';
-import { GUARDRAIL_OFFSETS, GUARDRAIL_BOTTOM, GUARDRAIL_TOP, ROAD_SAMPLE as SAMPLE, roadX } from '../core/guardrails.ts';
+import { guardrailSpans, GUARDRAIL_BOTTOM, GUARDRAIL_TOP, ROAD_SAMPLE as SAMPLE, roadX } from '../core/guardrails.ts';
+import { networkSigns, outerRailOffset, serviceSection, servicePavedRight, separatedAt } from '../core/road-network.ts';
+import type { SignKind } from '../core/scenery.ts';
 import { signTexture, surfaceTexture } from '../rendering/environment.ts';
 const grass = new THREE.MeshLambertMaterial({ color: 0xffffff });
 const verge = new THREE.MeshLambertMaterial({ color: 0x7c8b68 });
@@ -39,12 +42,12 @@ class Strip {
   private uvs: number[] = [];
   private readonly start: number;
   constructor(start: number) { this.start = start; }
-  add(from: number, to: number, left: number, right: number, y: number, yRight = y): void {
+  add(from: number, to: number, left: number, right: number, y: number, yRight = y, endLeft = left, endRight = right): void {
     const steps = Math.max(1, Math.ceil((to - from) / SAMPLE));
     const base = this.positions.length / 3;
     for (let i = 0; i <= steps; i++) {
       const s = from + (to - from) * i / steps;
-      const xLeft = roadX(s, left), xRight = roadX(s, right);
+      const xLeft = roadX(s, left + (endLeft - left) * i / steps), xRight = roadX(s, right + (endRight - right) * i / steps);
       this.positions.push(xLeft, y, this.start - s, xRight, yRight, this.start - s);
       // Global UVs remain aligned across chunk boundaries and origin shifts.
       this.uvs.push(xLeft / 4, s / 4, xRight / 4, s / 4);
@@ -69,7 +72,7 @@ function instance(mesh: THREE.InstancedMesh, index: number, x: number, y: number
 /** Streams a bounded set of road chunks; neighbouring chunks share identical boundary samples. */
 export class Highway {
   private readonly chunks = new Map<number, THREE.Group>();
-  private readonly signs: Record<'direction' | 'motorway', THREE.MeshBasicMaterial>;
+  private readonly signs: Record<SignKind, THREE.MeshBasicMaterial>;
   private readonly scene: THREE.Scene;
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -77,7 +80,11 @@ export class Highway {
     asphalt.map = shoulder.map = surfaceTexture('asphalt');
     this.signs = {
       direction: new THREE.MeshBasicMaterial({ map: signTexture('direction') }),
-      motorway: new THREE.MeshBasicMaterial({ map: signTexture('motorway') })
+      motorway: new THREE.MeshBasicMaterial({ map: signTexture('motorway') }),
+      exit: new THREE.MeshBasicMaterial({ map: signTexture('exit') }),
+      'exit-now': new THREE.MeshBasicMaterial({ map: signTexture('exit-now') }),
+      service: new THREE.MeshBasicMaterial({ map: signTexture('service') }),
+      merge: new THREE.MeshBasicMaterial({ map: signTexture('merge') })
     };
   }
   update(progress: number, origin: number): void {
@@ -109,34 +116,58 @@ export class Highway {
       strip(shoulder, center - ROAD_HALF - 1, center + ROAD_HALF + 3, 0.015);
       strip(asphalt, center - ROAD_HALF, center + ROAD_HALF, 0.025);
     }
+    const branch = new Strip(start);
     const markings = new Strip(start);
+    // Shared 4 m geometry grid for the ramps, markings and physical barriers.
+    // The shoulder already exists; the branch extends its outer edge smoothly.
+    let hasBranch = false;
+    for (let s = start; s < end; s += SAMPLE) {
+      const a = serviceSection(s), b = serviceSection(s + SAMPLE);
+      if (!a || !b) continue;
+      hasBranch = true;
+      const rightA = servicePavedRight(s)!, rightB = servicePavedRight(s + SAMPLE)!;
+      branch.add(s, s + SAMPLE, a.left, rightA, .027, .027, b.left, rightB);
+      markings.add(s, s + SAMPLE, rightA - .15, rightA, .035, .035, rightB - .15, rightB);
+      // Do not draw a solid line through the merge or exit opening.
+      if (separatedAt(s) && separatedAt(s + SAMPLE)) {
+        markings.add(s, s + SAMPLE, a.left, a.left + .15, .035, .035, b.left, b.left + .15);
+      }
+    }
+    if (hasBranch) group.add(branch.mesh(asphalt));
     for (const center of [0, otherCenter]) {
-      for (const edge of [-ROAD_HALF, ROAD_HALF]) markings.add(start, end, center + edge - 0.075, center + edge + 0.075, 0.032);
+      for (const edge of [-ROAD_HALF, ROAD_HALF]) {
+        if (center === 0 && edge > 0) {
+          for (let s = start; s < end; s += SAMPLE) {
+            const opening = !!serviceSection(s + SAMPLE / 2) && !separatedAt(s + SAMPLE / 2);
+            if (!opening || Math.floor(s / SAMPLE) % 2 === 0) markings.add(s, s + SAMPLE, edge - .075, edge + .075, .036);
+          }
+        } else markings.add(start, end, center + edge - .075, center + edge + .075, .032);
+      }
       for (let s = Math.floor(start / 18) * 18; s < end; s += 18) for (const lane of [-LANE_WIDTH / 2, LANE_WIDTH / 2]) {
         if (s + 6 > start) markings.add(Math.max(s, start), Math.min(s + 6, end), center + lane - 0.075, center + lane + 0.075, 0.033);
       }
     }
     group.add(markings.mesh(white));
     const rails = new Strip(start);
-    for (const x of GUARDRAIL_OFFSETS) {
-      rails.add(start, end, x, x + 0.015, GUARDRAIL_BOTTOM, GUARDRAIL_TOP);
-      rails.add(start, end, x - 0.04, x + 0.04, GUARDRAIL_TOP);
+    const railPosts: { progress: number; offset: number }[] = [];
+    for (let s = start; s < end; s += SAMPLE) {
+      for (const span of guardrailSpans(Math.round(s / SAMPLE))) {
+        const l = span.left, r = span.right;
+        rails.add(s, s + SAMPLE, l, l + .015, GUARDRAIL_BOTTOM, GUARDRAIL_TOP, r, r + .015);
+        rails.add(s, s + SAMPLE, l - .04, l + .04, GUARDRAIL_TOP, GUARDRAIL_TOP, r - .04, r + .04);
+        railPosts.push({ progress: s, offset: l });
+      }
     }
     group.add(rails.mesh(rail));
-    const samples = LENGTH / SAMPLE;
-    const posts = new THREE.InstancedMesh(postGeometry, postMaterial, GUARDRAIL_OFFSETS.length * samples);
-    for (let i = 0; i < samples; i++) for (let j = 0; j < GUARDRAIL_OFFSETS.length; j++) {
-      const s = start + i * SAMPLE;
-      const offset = GUARDRAIL_OFFSETS[j];
-      instance(posts, i * GUARDRAIL_OFFSETS.length + j, roadX(s, offset), 0.4, start - s, 1, 1, 1);
-    }
+    const posts = new THREE.InstancedMesh(postGeometry, postMaterial, railPosts.length);
+    railPosts.forEach(({ progress: s, offset }, i) => instance(posts, i, roadX(s, offset), .4, start - s, 1, 1, 1));
     group.add(posts);
     // Delineator posts follow a global 50 m grid, not the chunk boundaries.
     const positions = gridPositions(start, end, DELINEATOR_SPACING);
     const delineators = new THREE.InstancedMesh(delineatorGeometry, delineatorMaterial, positions.length * 2);
     const reflectors = new THREE.InstancedMesh(reflectorGeometry, reflectorMaterial, positions.length * 2);
     positions.forEach((s, i) => {
-      const offsets = [ROAD_HALF + 4.3, otherCenter - ROAD_HALF - 4.3];
+      const offsets = [outerRailOffset(s) + .8, otherCenter - ROAD_HALF - 4.3];
       offsets.forEach((offset, j) => {
         const x = roadCenter(s) + offset * Math.hypot(1, roadSlope(s));
         instance(delineators, i * 2 + j, x, 0.5, start - s, 1, 1, 1);
@@ -145,10 +176,12 @@ export class Highway {
     });
     group.add(delineators, reflectors);
     const kind = roadsideSign(index);
-    if (kind) {
-      const s = start + 100;
+    const signs: { progress: number; offset: number; kind: SignKind }[] = networkSigns(start, end);
+    // Existing decorative signs must not stand inside the new road or obscure exit signs.
+    if (kind && !serviceSection(start + 100) && !signs.length) signs.push({ progress: start + 100, offset: ROAD_HALF + 7.8, kind });
+    for (const { progress: s, offset, kind } of signs) {
       const sign = new THREE.Group();
-      sign.position.set(roadCenter(s) + (ROAD_HALF + 7.8) * Math.hypot(1, roadSlope(s)), 0, start - s);
+      sign.position.set(roadX(s, offset), 0, start - s);
       sign.rotation.y = -Math.atan(roadSlope(s));
       const back = new THREE.Mesh(signBackGeometry, signBackMaterial);
       back.position.set(0, 4.1, 0); sign.add(back);
@@ -171,7 +204,8 @@ export class Highway {
     for (let i = 0; i < count; i++) {
       const s = start + rng() * LENGTH;
       const side = i % 4 < 2 ? 1 : -1;
-      const x = roadCenter(s) + side * ((side > 0 ? 21 : 48) + rng() * 80);
+      const spacing = rng() * 80;
+      const x = side > 0 ? Math.max(roadCenter(s) + 21, roadX(s, outerRailOffset(s)) + 9) + spacing : roadCenter(s) - 48 - spacing;
       const scale = 0.75 + rng() * 1.5;
       instance(trunks, i, x, 1.3 * scale, start - s, scale, scale, scale);
       const angle = rng() * Math.PI;
@@ -196,6 +230,7 @@ export class Highway {
       hills.setColorAt(i, new THREE.Color(i % 2 ? 0x829956 : 0x738d58));
     }
     group.add(hills);
+    addServiceModels(group, start, end);
     return group;
   }
 }

@@ -4,6 +4,8 @@ export const NORMAL_TEMPERATURE = 85;
 export const HOT_TEMPERATURE = 110;
 export const CRITICAL_TEMPERATURE = 125;
 export const EMERGENCY_CONDITION = 75;
+export const WORKSHOP_REPAIR_RATE = 12.5; // condition percentage points per second
+export const WORKSHOP_COOL_RATE = 10; // °C per second
 export interface ConditionTelemetry {
   health: number;
   temperature: number;
@@ -67,6 +69,20 @@ export class VehicleCondition {
     this.health = Math.max(this.health, EMERGENCY_CONDITION);
     this.temperature = Math.min(this.temperature, NORMAL_TEMPERATURE);
     this.thermalShutdown = false;
+    return true;
+  }
+
+  /** Workshop work is incremental and never heats the engine or reduces health.
+   * Clear the thermal latch only when all work is finished. Engine operation
+   * is deliberately not changed here; the caller enforces service interlocks. */
+  workshopStep(dt: number): boolean {
+    if (!Number.isFinite(dt) || dt <= 0) return false;
+    const elapsed = Math.min(dt, .1);
+    this.health = Math.min(100, this.health + WORKSHOP_REPAIR_RATE * elapsed);
+    this.temperature = Math.max(Math.min(this.temperature, NORMAL_TEMPERATURE), this.temperature - WORKSHOP_COOL_RATE * elapsed);
+    if (this.health >= 100 - 1e-7) this.health = 100;
+    if (this.temperature > NORMAL_TEMPERATURE && this.temperature <= NORMAL_TEMPERATURE + 1e-7) this.temperature = NORMAL_TEMPERATURE;
+    if (this.health === 100 && this.temperature <= NORMAL_TEMPERATURE) this.thermalShutdown = false;
     return true;
   }
 

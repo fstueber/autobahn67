@@ -25,6 +25,8 @@ export class DrivingAudio {
   private shift!: Noise;
   private starter!: Noise;
   private relay!: Noise;
+  private pump!: Noise;
+  private workshop!: Noise;
   private hornGain!: GainNode;
   private lastHorn = -Infinity;
   private voices: Voice[] = [];
@@ -44,7 +46,7 @@ export class DrivingAudio {
   resetTransient(): void {
     this.lastGear = null; this.lastImpact = -Infinity; this.lastUpdate = -Infinity; this.lastHorn = -Infinity;
     const ctx = this.context; if (!ctx || this.unavailable) return;
-    for (const gain of [this.impact.gain, this.shift.gain, this.starter.gain, this.relay.gain, this.hornGain, ...this.voices.map(v => v.gain)]) {
+    for (const gain of [this.impact.gain, this.shift.gain, this.starter.gain, this.relay.gain, this.pump.gain, this.workshop.gain, this.hornGain, ...this.voices.map(v => v.gain)]) {
       gain.gain.cancelScheduledValues(ctx.currentTime); gain.gain.setValueAtTime(0, ctx.currentTime);
     }
     for (const voice of this.voices) voice.id = null;
@@ -77,6 +79,8 @@ export class DrivingAudio {
     this.shift = this.noise(ctx, buffer, this.engineBus, 'bandpass', 340, 1.22);
     this.starter = this.noise(ctx, buffer, this.engineBus, 'bandpass', 190, 1.61);
     this.relay = this.noise(ctx, buffer, this.effectsBus, 'bandpass', 1800, .15);
+    this.pump = this.noise(ctx, buffer, this.effectsBus, 'bandpass', 420, .62);
+    this.workshop = this.noise(ctx, buffer, this.effectsBus, 'bandpass', 1500, .34);
     this.hornGain = this.bus(ctx, this.effectsBus);
     for (const frequency of [410, 490]) {
       const tone = ctx.createOscillator(); tone.type = 'triangle'; tone.frequency.value = frequency;
@@ -117,11 +121,25 @@ export class DrivingAudio {
     this.active = false; this.lastHorn = -Infinity; this.lastGear = null; this.lastUpdate = -Infinity; this.lastImpact = -Infinity;
     const ctx = this.context; if (!ctx || this.unavailable) return;
     const now = ctx.currentTime;
-    for (const gain of [this.gate, this.engineGain, this.wind.gain, this.road.gain, this.impact.gain, this.shift.gain, this.starter.gain, this.relay.gain, this.hornGain, ...this.voices.map(v => v.gain)]) {
+    for (const gain of [this.gate, this.engineGain, this.wind.gain, this.road.gain, this.impact.gain, this.shift.gain, this.starter.gain, this.relay.gain, this.pump.gain, this.workshop.gain, this.hornGain, ...this.voices.map(v => v.gain)]) {
       gain.gain.cancelScheduledValues(now); gain.gain.setValueAtTime(0, now);
     }
     for (const voice of this.voices) voice.id = null;
     void ctx.suspend().catch(() => {});
+  }
+  /** Called only from a pump start gesture while driving is paused. */
+  startPump(): void {
+    this.start();
+    const ctx = this.context;
+    if (!ctx || this.unavailable) return;
+    smooth(this.pump.gain.gain, .19, ctx.currentTime, .04);
+  }
+  /** Reusable workshop-tool sound, gated by the service lifecycle. */
+  startWorkshop(): void {
+    this.start();
+    const ctx = this.context;
+    if (!ctx || this.unavailable) return;
+    smooth(this.workshop.gain.gain, .14, ctx.currentTime, .04);
   }
   private burst(node: Noise, gain: number, duration: number, now: number): void {
     node.gain.gain.cancelScheduledValues(now); node.gain.gain.setValueAtTime(gain, now); node.gain.gain.exponentialRampToValueAtTime(.0001, now + duration); node.gain.gain.setValueAtTime(0, now + duration + .01);

@@ -10,7 +10,7 @@ export function gridPositions(start: number, end: number, spacing: number): numb
   return result;
 }
 
-export type SignKind = 'direction' | 'motorway';
+export type SignKind = 'direction' | 'motorway' | 'exit' | 'exit-now' | 'service' | 'merge';
 /** One decorative sign per 800 m; signs do not advertise unimplemented exits. */
 export function roadsideSign(index: number): SignKind | undefined {
   const cycle = ((index % 5) + 5) % 5;

@@ -1,3 +1,4 @@
+import { outerRailOffset, separatedAt, serviceSection } from './road-network.ts';
 import { OPPOSITE_CENTER, ROAD_HALF, roadCenter, roadSlope } from './driving.ts';
 
 /** Shared road sampling grid, including the 160 m visual chunk boundaries. */
@@ -11,7 +12,20 @@ export const GUARDRAIL_HEIGHT = .85;
 export const GUARDRAIL_HALF_WIDTH = .08;
 export const GUARDRAIL_OVERLAP = .12;
 export const GUARDRAIL_RADIUS = 80;
-export const GUARDRAIL_MAX_COLLIDERS = (2 * Math.ceil(GUARDRAIL_RADIUS / ROAD_SAMPLE) + 1) * GUARDRAIL_OFFSETS.length;
+/** Three base barriers plus two parallel barriers along separated service roads. */
+export const GUARDRAIL_MAX_COLLIDERS = (2 * Math.ceil(GUARDRAIL_RADIUS / ROAD_SAMPLE) + 1) * 5;
+export interface RailSpan { left: number; right: number }
+/** Endpoint offsets for each rail chord. Rendering and physics consume this
+ * same list, so no invisible barrier can remain across a junction opening. */
+export function guardrailSpans(index: number): RailSpan[] {
+  const start = index * ROAD_SAMPLE, end = start + ROAD_SAMPLE;
+  const [median, main, opposite] = GUARDRAIL_OFFSETS;
+  const spans = [ { left: median, right: median }, { left: outerRailOffset(start), right: outerRailOffset(end) }, { left: opposite, right: opposite } ];
+  if (separatedAt(start) && separatedAt(end)) {
+    spans.push({ left: main, right: main }, { left: serviceSection(start)!.left - .5, right: serviceSection(end)!.left - .5 });
+  }
+  return spans;
+}
 
 /** Same lateral projection as the rendered road strip. */
 export function roadX(progress: number, offset: number): number {
@@ -29,9 +43,9 @@ export function guardrailWindow(progress: number): { first: number; last: number
  * Slightly extend each end to close seams on bends and chunk boundaries.
  * Local forward is -Z, while progress increases along the road.
  */
-export function guardrailSegment(index: number, offset: number, origin: number) {
+export function guardrailSegment(index: number, offset: number, origin: number, endOffset = offset) {
   const start = index * ROAD_SAMPLE, end = start + ROAD_SAMPLE;
-  const x0 = roadX(start, offset), x1 = roadX(end, offset);
+  const x0 = roadX(start, offset), x1 = roadX(end, endOffset);
   return {
     x: (x0 + x1) / 2, y: GUARDRAIL_HEIGHT / 2, z: origin - (start + end) / 2,
     yaw: -Math.atan2(x1 - x0, ROAD_SAMPLE),

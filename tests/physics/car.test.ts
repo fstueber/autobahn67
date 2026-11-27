@@ -1,3 +1,5 @@
+import { serviceArea, STATION_MAX_SOLIDS } from '../../src/core/service-area.ts';
+import { junction, serviceSection } from '../../src/core/road-network.ts';
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Car, initializePhysics } from '../../src/physics/car.ts';
@@ -226,7 +228,7 @@ test('solid guardrails stop high-speed impacts on all three barriers, including 
         assert.equal(car.recoveryCount, 0, 'collision must not teleport the player');
       }
       assert.ok(hit, `no guardrail contact at ${s}, rail ${rail}`);
-      assert.equal(car.guardrailColliderCount, GUARDRAIL_MAX_COLLIDERS);
+      assert.ok(car.guardrailColliderCount <= GUARDRAIL_MAX_COLLIDERS && car.guardrailColliderCount >= 123);
     });
   }
 });
@@ -236,10 +238,10 @@ test('guardrail streaming remains bounded after long travel, reversal and recove
     car.body.setTranslation({ x: roadX(s, 0), y: .65, z: car.worldOrigin - s }, true);
     car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     car.step(neutral); car.step(neutral);
-    assert.equal(car.guardrailColliderCount, GUARDRAIL_MAX_COLLIDERS);
+    assert.ok(car.guardrailColliderCount <= GUARDRAIL_MAX_COLLIDERS && car.guardrailColliderCount >= 123);
     assert.equal(car.guardrailContact, false);
     car.reset();
-    assert.equal(car.guardrailColliderCount, GUARDRAIL_MAX_COLLIDERS);
+    assert.ok(car.guardrailColliderCount <= GUARDRAIL_MAX_COLLIDERS && car.guardrailColliderCount >= 123);
   }
 }));
 
@@ -263,4 +265,103 @@ test('guardrail impact damages condition; road recovery preserves damage and fue
     assert.equal(car.telemetry.fuel.litres, fuel);
     assert.equal(car.requestEmergencyRepair(), false);
   }
+}));
+
+// Crossing the former right-side rail in the exit opening must not cause contact.
+test('service exit opens the old guardrail and the separated road has normal grip', () => withCar(car => {
+  const j = junction(0), s = j.exit + 72;
+  car.body.setTranslation({ x: roadX(s, 5.5), y: .65, z: car.worldOrigin - s }, true);
+  car.body.setRotation({ x: 0, y: -Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }, true);
+  car.body.setLinvel({ x: 8, y: 0, z: 0 }, true);
+  for (let i = 0; i < 40; i++) { car.step(neutral); assert.equal(car.guardrailContact, false); }
+  assert.ok(car.body.translation().x > roadX(car.progress, GUARDRAIL_OFFSETS[1]));
+  const p = j.serviceStart + 80;
+  car.body.setTranslation({ x: roadX(p, serviceSection(p)!.center), y: .65, z: car.worldOrigin - p }, true);
+  car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  car.step(neutral);
+  assert.equal(car.telemetry.offroad, false);
+  assert.equal(car.recoveryCount, 0);
+  assert.ok(car.guardrailColliderCount <= GUARDRAIL_MAX_COLLIDERS);
+}));
+
+
+test('a car can cross the old service-road barrier into the wider forecourt without recovery', () => withCar(car => {
+  const p = junction(0).serviceStart + 125;
+  car.body.setTranslation({ x: roadX(p, 30), y: .65, z: car.worldOrigin - p }, true);
+  car.body.setRotation({ x: 0, y: -Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }, true);
+  car.body.setLinvel({ x: 12, y: 0, z: 0 }, true);
+  for (let i = 0; i < 110; i++) {
+    car.step(neutral);
+    assert.equal(car.guardrailContact, false);
+    assert.equal(car.facilityContact, false);
+  }
+  assert.ok(roadOffset(car.body.translation().x, car.progress) > 45);
+  assert.equal(car.recoveryCount, 0);
+  assert.equal(car.telemetry.offroad, false);
+}));
+
+test('petrol pump islands are solid, use impact feedback and remain bounded after rebasing', () => withCar(car => {
+  const b = serviceArea(1).boxes.find(b => b.id.endsWith('pump-160'))!;
+  car.body.setTranslation({ x: b.x - 8, y: .65, z: car.worldOrigin - b.progress }, true);
+  car.body.setRotation({ x: 0, y: -Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }, true);
+  car.body.setLinvel({ x: 12, y: 0, z: 0 }, true);
+  let contact = false;
+  for (let i = 0; i < 100; i++) { car.step(neutral); contact ||= car.facilityContact; }
+  assert.ok(contact, 'expected contact with a pump or island');
+  assert.ok(car.body.translation().x < b.x, 'must not pass through the pump');
+  assert.ok(car.telemetry.condition.health < 100);
+  assert.equal(car.recoveryCount, 0);
+  assert.ok(car.facilityColliderCount > 0 && car.facilityColliderCount <= STATION_MAX_SOLIDS);
+  assert.ok(car.worldOrigin > 2048);
+  car.body.setTranslation({ x: roadX(b.progress + 500, 0), y: .65, z: car.worldOrigin - b.progress - 500 }, true);
+  car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  car.step(neutral);
+  assert.equal(car.facilityColliderCount, 0);
+}));
+
+test('a parked engine-off vehicle can refuel only at its actual bay without restarting', () => withCar(car => {
+  const bay = serviceArea(0).bays[0];
+  assert.equal(car.refuelAtPump(5,bay.id),0);
+  car.body.setTranslation({x:bay.x,y:.65,z:car.worldOrigin-bay.progress},true);
+  car.body.setRotation({x:0,y:Math.sin(bay.yaw/2),z:0,w:Math.cos(bay.yaw/2)},true);
+  car.body.setLinvel({x:0,y:0,z:0},true);
+  assert.equal(car.selectGear('P',0),'ok');
+  assert.equal(car.pumpAccess.status,'engine');
+  assert.equal(car.refuelAtPump(5,bay.id),0);
+  assert.equal(car.toggleIgnition(1),'ok');
+  assert.equal(car.pumpAccess.status,'ready');
+  const before=car.telemetry.fuel.litres;
+  assert.equal(car.refuelAtPump(5,'wrong-bay'),0);
+  assert.equal(car.refuelAtPump(5,bay.id),5);
+  assert.ok(Math.abs(car.telemetry.fuel.litres-before-5)<1e-8);
+  assert.equal(car.telemetry.operation.running,false);
+  assert.equal(car.telemetry.rpm,0);
+  car.refuelAtPump(100,bay.id);
+  assert.equal(car.telemetry.fuel.litres,50);
+  assert.equal(car.pumpAccess.status,'full');
+}));
+
+test('workshop repair is bound to actual parked bay, restores condition without refuelling or starting engine', () => withCar(car => {
+  const rail = GUARDRAIL_OFFSETS[1];
+  car.body.setTranslation({ x: roadX(0, rail - 4), y: .65, z: 0 }, true);
+  car.body.setRotation({ x: 0, y: -Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }, true);
+  car.body.setLinvel({ x: MAX_SPEED, y: 0, z: 0 }, true);
+  for (let i=0;i<30 && car.telemetry.condition.health===100;i++) car.step(neutral);
+  assert.ok(car.telemetry.condition.health<100);
+  const bay=serviceArea(0).repairBays[0];
+  assert.equal(car.repairAtWorkshop(.1,bay.id),undefined);
+  car.body.setTranslation({x:bay.x,y:.65,z:car.worldOrigin-bay.progress},true);
+  car.body.setRotation({x:0,y:Math.sin(bay.yaw/2),z:0,w:Math.cos(bay.yaw/2)},true);
+  car.body.setLinvel({x:0,y:0,z:0},true);
+  assert.equal(car.selectGear('P',0),'ok');
+  if(car.telemetry.operation.running) assert.equal(car.toggleIgnition(1),'ok');
+  assert.equal(car.workshopAccess.status,'ready');
+  const fuel=car.telemetry.fuel.litres;
+  assert.equal(car.repairAtWorkshop(.1,'wrong-bay'),undefined);
+  for(let i=0;i<100 && car.workshopAccess.status==='ready';i++) car.repairAtWorkshop(.1,bay.id);
+  assert.equal(car.telemetry.condition.health,100);
+  assert.equal(car.workshopAccess.status,'serviced');
+  assert.equal(car.telemetry.fuel.litres,fuel);
+  assert.equal(car.telemetry.operation.running,false);
+  assert.equal(car.telemetry.rpm,0);
 }));

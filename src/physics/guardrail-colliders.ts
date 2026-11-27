@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { GUARDRAIL_OFFSETS, guardrailSegment, guardrailWindow } from '../core/guardrails.ts';
+import { guardrailSpans, guardrailSegment, guardrailWindow } from '../core/guardrails.ts';
 
 /** Fixed, solid barriers streamed independently of rendering. Only nearby
  * rail segments are allocated; their global IDs survive floating-origin shifts.
@@ -39,8 +39,8 @@ export class GuardrailColliders {
     }
     for (let index = first; index <= last; index++) {
       if (this.segments.has(index)) continue;
-      const colliders = GUARDRAIL_OFFSETS.map(offset => {
-        const p = guardrailSegment(index, offset, origin);
+      const colliders = guardrailSpans(index).map(span => {
+        const p = guardrailSegment(index, span.left, origin, span.right);
         const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(p.halfWidth, p.halfHeight, p.halfLength)
           .setTranslation(p.x, p.y, p.z)
           .setRotation({ x: 0, y: Math.sin(p.yaw / 2), z: 0, w: Math.cos(p.yaw / 2) })

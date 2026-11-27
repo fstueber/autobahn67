@@ -1,3 +1,9 @@
+import { WorkshopSession } from './core/workshop.ts';
+import type { WorkshopStatus } from './core/workshop.ts';
+import { RefuellingSession } from './core/refuelling.ts';
+import type { FuelAmount, PumpStatus } from './core/refuelling.ts';
+import { fuelBayAt, repairBayAt } from './core/service-area.ts';
+import { roadSurface, isForecourt } from './core/road-network.ts';
 import { dialAngle, toggleCockpitBank } from './core/cockpit.ts';
 import type { CockpitBank } from './core/cockpit.ts';
 import { CruiseControl } from './core/cruise.ts';
@@ -88,10 +94,12 @@ async function boot(): Promise<void> {
   await initializePhysics();
   const car = new Car(), traffic = new Traffic(), scene = new DrivingScene(element('view'), traffic);
   const equipment = new VehicleEquipment(), cruise = new CruiseControl();
+  const pump = new RefuellingSession(), workshop = new WorkshopSession();
   const cruiseStatus = element('cruise-status'), cruiseMode = element('cruise-mode');
   const cruiseButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-cruise]')];
   // Reject assistance if the chassis points away from the local road heading.
   const aligned = () => {
+    if (roadSurface(car.progress, roadOffset(car.body.translation().x, car.progress)) !== 'motorway') return false;
     const q = car.body.rotation(), slope = roadSlope(car.progress);
     const forwardX = -2 * (q.x * q.z + q.w * q.y), forwardZ = -(1 - 2 * (q.x * q.x + q.y * q.y));
     return (forwardX * slope - forwardZ) / Math.hypot(1, slope) > .8 && -car.body.linvel().z >= -.5;
@@ -113,6 +121,23 @@ async function boot(): Promise<void> {
   const leftLamp = element('signal-left-lamp'), rightLamp = element('signal-right-lamp'), beamLamp = element('beam-lamp');
   const equipmentStatus = element('equipment-status');
   const offset = () => roadOffset(car.body.translation().x, car.progress);
+  const routeLabel = element('route-label');
+  const updateRoute = () => {
+    const progress = car.progress, lateral = offset();
+    const bay = isForecourt(progress, lateral) && fuelBayAt(progress, car.body.translation().x);
+    const repairBay = isForecourt(progress, lateral) && repairBayAt(progress, car.body.translation().x);
+    text(routeLabel, repairBay ? 'REPAIR' : bay ? 'PUMP' : isForecourt(progress, lateral) ? 'STATION' : roadSurface(progress, lateral) === 'service' ? 'SERVICE' : 'TRIP');
+    if (repairBay && (warning.hidden || car.telemetry.condition.disabled && !car.telemetry.fuel.empty && car.collisionTime <= 0)) {
+      const status = car.workshopAccess.status;
+      const hint = status === 'ready' ? 'REPAIR · Pause for service' : status === 'park' ? 'REPAIR · Select P or apply parking brake' : status === 'engine' ? 'REPAIR · Switch off engine' : status === 'align' ? 'REPAIR · Align car with bay' : status === 'moving' ? 'REPAIR · Stop car' : '';
+      if (hint) { warning.hidden = false; text(warning, hint); }
+    }
+    if (bay && (warning.hidden || car.telemetry.fuel.empty && !car.telemetry.condition.disabled && car.collisionTime <= 0)) {
+      const status = car.pumpAccess.status;
+      const hint = status === 'ready' ? 'PUMP · Pause to refuel' : status === 'park' ? 'PUMP · Select P or apply parking brake' : status === 'engine' ? 'PUMP · Switch off engine' : status === 'align' ? 'PUMP · Align car with bay' : status === 'moving' ? 'PUMP · Stop car' : '';
+      if (hint) { warning.hidden = false; text(warning, hint); }
+    }
+  };
   let displayedEquipment = '';
   const updateEquipment = () => {
     const state = equipment.state;
@@ -179,38 +204,107 @@ async function boot(): Promise<void> {
   // Only offer emergency fuel after the car has come to rest. Do not stop a moving
   // vehicle automatically: the driver can still steer, coast and brake with an empty tank.
   const stopped = () => car.telemetry.speed < 1;
-  const stranded = () => stopped() && (car.telemetry.fuel.empty || car.telemetry.condition.disabled);
+  // An empty car already aligned at a pump may still select Park before
+  // opening the pause menu. Elsewhere, preserve automatic roadside assistance.
+  const stranded = () => stopped() && ((car.telemetry.condition.disabled && !['park', 'moving'].includes(car.workshopAccess.status)) ||
+    (car.telemetry.fuel.empty && !['park', 'moving'].includes(car.pumpAccess.status)));
+  const pumpPanel = element('pump-panel'), pumpControls = element('pump-controls');
+  const pumpAmount = element<HTMLSelectElement>('pump-amount'), pumpStart = element<HTMLButtonElement>('pump-start'), pumpStop = element<HTMLButtonElement>('pump-stop');
+  const pumpProgress = element<HTMLProgressElement>('pump-progress');
+  const pumpMessages: Record<PumpStatus, string> = {
+    away: 'Drive into a marked yellow fuel bay.', align: 'Align your car lengthwise within the marked bay.',
+    moving: 'Bring the car to a complete stop.', park: 'Resume, select P or engage the parking brake, then pause again.',
+    engine: 'Resume and switch off the engine in P or N with the brake held.', full: 'Your tank is full.', ready: 'Choose an amount or fill your tank.'
+  };
+  const pumping = () => pump.state.phase === 'pumping';
+  const updatePump = () => {
+    const access = car.pumpAccess, state = pump.state;
+    pumpPanel.hidden = !paused || graphicsLost || !access.bay;
+    pumpControls.hidden = access.status !== 'ready' && state.phase === 'idle';
+    const message = state.phase === 'pumping' ? 'Delivering petrol…' : state.phase === 'complete' ? 'Refuelling complete. Start the engine when ready.' : state.phase === 'stopped' ? 'Delivery stopped. The delivered fuel is yours.' : pumpMessages[access.status];
+    text(element('pump-message'), message);
+    text(element('pump-delivered'), state.delivered.toFixed(2)); text(element('pump-tank'), car.telemetry.fuel.litres.toFixed(1));
+    pumpProgress.value = state.requested > 0 ? Math.min(1, state.delivered / state.requested) : 0;
+    pumpAmount.disabled = servicing() || access.status !== 'ready';
+    pumpStart.disabled = servicing() || access.status !== 'ready'; pumpStop.disabled = !pumping();
+  };
+  const stopPump = () => { if (pumping()) { pump.stop(); audio.pause(); } };
+
+  const workshopPanel = element('workshop-panel');
+  const workshopStart = element<HTMLButtonElement>('workshop-start'), workshopStop = element<HTMLButtonElement>('workshop-stop');
+  const workshopProgress = element<HTMLProgressElement>('workshop-progress');
+  const workshopMessages: Record<WorkshopStatus, string> = {
+    away: 'Drive into a marked blue workshop bay.', align: 'Align the car lengthwise within the bay.', moving: 'Bring the car to a complete stop.',
+    park: 'Resume, select P or engage the parking brake, then pause again.', engine: 'Resume and switch off the engine in P or N with the brake held.',
+    serviced: 'No repair or cooling required.', ready: 'Inspection complete. Start a full service.'
+  };
+  const repairing = () => workshop.state.phase === 'repairing';
+  const servicing = () => pumping() || repairing();
+  const stopWorkshop = () => { if (repairing()) { workshop.stop(); audio.pause(); } };
+  const stopService = () => { stopPump(); stopWorkshop(); };
+  const updateWorkshop = () => {
+    const access = car.workshopAccess, state = workshop.state, c = car.telemetry.condition;
+    workshopPanel.hidden = !paused || graphicsLost || !access.bay;
+    text(element('workshop-message'), state.phase === 'repairing' ? 'Repairing and cooling the engine…' : state.phase === 'complete' ? 'Service complete. Start the engine when ready.' : state.phase === 'stopped' ? 'Repair stopped. Completed work is retained.' : workshopMessages[access.status]);
+    text(element('workshop-health'), `${c.health.toFixed(1)}%`);
+    text(element('workshop-temperature'), `${c.temperature.toFixed(1)}°C`);
+    text(element('workshop-power'), `${Math.round(c.powerFactor * 100)}%`);
+    text(element('workshop-grip'), `${Math.round(c.gripFactor * 100)}%`);
+    text(element('workshop-inspection'), `${c.disabled ? 'Engine disabled. ' : ''}${c.health < 100 ? 'Damage detected. ' : 'Body condition OK. '}${c.temperature > 85 ? 'Cooling required.' : 'Coolant normal.'}`);
+    workshopProgress.value = state.duration > 0 ? Math.min(1, state.elapsed / state.duration) : 0;
+    workshopStart.disabled = servicing() || access.status !== 'ready'; workshopStop.disabled = !repairing();
+  };
   const updateAssistance = () => {
     const available = paused && stopped() && !graphicsLost;
-    assistance.hidden = !(available && car.telemetry.fuel.empty);
-    repair.hidden = !(available && car.telemetry.condition.repairAvailable);
-    start.disabled = graphicsLost || stranded();
+    assistance.hidden = !(available && car.telemetry.fuel.empty && car.pumpAccess.status !== 'ready');
+    repair.hidden = !(available && car.telemetry.condition.repairAvailable && car.workshopAccess.status !== 'ready');
+    assistance.disabled = repair.disabled = servicing();
+    start.disabled = graphicsLost || stranded() || servicing();
+    updatePump(); updateWorkshop();
   };
   const pause = (reason = 'Your car is waiting. Resume whenever you are ready.') => {
-    if (!started || paused) return;
+    if (!started) return;
+    if (paused) { stopService(); updateAssistance(); return; }
+    pump.reset(); workshop.reset();
     paused = true; cancelCruise(); operationEpoch++; audio.pause(); updateAudioStatus(); input.enabled = false; input.clear(); input.tilt.invalidate(); accumulator = 0; last = undefined;
     scene.performance.reset(); updateHUD(car.telemetry, car.collisionTime > 0); updatePerformance(); updateTiltUI();
     title.textContent = 'Pit stop.'; menuText.textContent = reason;
     start.textContent = 'Resume drive'; overlay.hidden = false; overlay.scrollTop = 0;
-    if (stranded()) { title.textContent = 'Roadside assistance.'; menuText.textContent = 'Your car is stopped. Request fuel or an emergency repair as needed, then resume.'; }
+    if (car.workshopAccess.bay) { title.textContent = 'Repair workshop.'; menuText.textContent = 'Park inside a blue repair bay and switch off the engine for a full service.'; }
+    else if (car.pumpAccess.bay) { title.textContent = 'Petrol station.'; menuText.textContent = 'Refuel at a marked pump bay, then continue your journey.'; }
+    else if (stranded()) { title.textContent = 'Roadside assistance.'; menuText.textContent = 'Your car is stopped. Request fuel or an emergency repair as needed, then resume.'; }
     updateAssistance();
-    if (!document.hidden && document.hasFocus()) (assistance.hidden ? (repair.hidden ? start : repair) : assistance).focus({ preventScroll: true });
+    if (!document.hidden && document.hasFocus()) (car.workshopAccess.status === 'ready' ? workshopStart : car.pumpAccess.status === 'ready' ? pumpStart : assistance.hidden ? (repair.hidden ? start : repair) : assistance).focus({ preventScroll: true });
   };
   const resume = () => {
-    if (graphicsLost || document.hidden || stranded()) return;
+    if (graphicsLost || document.hidden || stranded() || servicing()) return;
+    pump.reset(); workshop.reset(); pumpPanel.hidden = workshopPanel.hidden = true;
     started = true; paused = false; audio.start(); input.clear(); input.tilt.calibrate(); tiltMessage = ''; input.enabled = true; overlay.hidden = true;
     start.blur(); last = undefined; accumulator = 0; hudTime = 0; scene.performance.reset(); updateTiltUI(); updatePerformance();
   };
   start.disabled = false; start.textContent = 'Start driving  ›';
   start.addEventListener('click', resume);
+  pumpStart.addEventListener('click', () => {
+    if (!paused || graphicsLost || document.hidden || servicing()) return;
+    const amount: FuelAmount = pumpAmount.value === 'full' ? 'full' : Number(pumpAmount.value) as FuelAmount;
+    if (!pump.start(car.pumpAccess, car.telemetry.fuel, amount)) return;
+    last = undefined; audio.startPump(); updateAssistance(); pumpStop.focus({ preventScroll: true });
+  });
+  pumpStop.addEventListener('click', () => { stopPump(); updateAssistance(); pumpStart.focus({ preventScroll: true }); });
+  workshopStart.addEventListener('click', () => {
+    if (!paused || graphicsLost || document.hidden || servicing()) return;
+    if (!workshop.start(car.workshopAccess, car.telemetry.condition)) return;
+    last = undefined; audio.startWorkshop(); updateAssistance(); workshopStop.focus({ preventScroll: true });
+  });
+  workshopStop.addEventListener('click', () => { stopWorkshop(); updateAssistance(); (workshopStart.disabled ? start : workshopStart).focus({ preventScroll: true }); });
   assistance.addEventListener('click', () => {
-    if (!paused || graphicsLost || !car.requestRoadsideAssistance()) return;
+    if (!paused || graphicsLost || servicing() || !car.requestRoadsideAssistance()) return;
     audio.resetTransient(); updateHUD(car.telemetry); updateAssistance();
     title.textContent = stranded() ? 'Roadside assistance.' : 'Ready to drive.'; menuText.textContent = 'Five litres of petrol added.';
     (repair.hidden ? start : repair).focus({ preventScroll: true });
   });
   repair.addEventListener('click', () => {
-    if (!paused || graphicsLost || !car.requestEmergencyRepair()) return;
+    if (!paused || graphicsLost || servicing() || !car.requestEmergencyRepair()) return;
     cancelCruise(); audio.resetTransient(); updateHUD(car.telemetry); updateAssistance();
     title.textContent = stranded() ? 'Roadside assistance.' : 'Ready to drive.';
     menuText.textContent = 'Emergency repairs completed and engine cooled. Fuel is unchanged.';
@@ -256,7 +350,7 @@ async function boot(): Promise<void> {
   bindControl(parkingBrake, () => operate('parking'));
   const tabs = ['drive', 'equipment', 'cruise'] as const;
   const panels = ['.operation-panel', '.equipment-panel', '.cruise-panel'];
-  let selectedBank: CockpitBank | null = 'drive';
+  let selectedBank: CockpitBank | null = null;
   const switchBank = (bank: number) => {
     // Tapping the selected bank folds the controls into the dashboard. The
     // permanent steering-column shortcuts remain available while folded.
@@ -300,8 +394,8 @@ async function boot(): Promise<void> {
     const cruiseAction = cruiseActions[e.code]; if (cruiseAction) { e.preventDefault(); operateCruise(cruiseAction); }
   });
   element('pause').addEventListener('click', () => pause());
-  element('reset').addEventListener('click', () => { if (graphicsLost) return; input.clear(); cancelCruise(); audio.resetTransient(); car.reset(); equipment.rebase(offset()); updateEquipment(); traffic.clearNear(car.progress); accumulator = 0; updateHUD(car.telemetry, car.collisionTime > 0); updateWheel(car.telemetry); scene.render(car, true); if (paused) updateAssistance(); });
-  window.addEventListener('keydown', e => { if (e.code === 'Escape' && !e.defaultPrevented && !(e.target instanceof HTMLSelectElement) && started && !graphicsLost) { e.preventDefault(); if (paused) resume(); else pause(); } });
+  element('reset').addEventListener('click', () => { if (graphicsLost) return; stopService(); pump.reset(); workshop.reset(); input.clear(); cancelCruise(); audio.resetTransient(); car.reset(); updateRoute(); equipment.rebase(offset()); updateEquipment(); traffic.clearNear(car.progress); accumulator = 0; updateHUD(car.telemetry, car.collisionTime > 0); updateWheel(car.telemetry); scene.render(car, true); if (paused) updateAssistance(); });
+  window.addEventListener('keydown', e => { if (e.code === 'Escape' && !e.defaultPrevented && !(e.target instanceof HTMLSelectElement) && started && !graphicsLost) { e.preventDefault(); if (paused && servicing()) { stopService(); updateAssistance(); } else if (paused) resume(); else pause(); } });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); input.clear(); input.tilt.invalidate(); } });
   window.addEventListener('pagehide', () => { pause(); input.clear(); input.tilt.invalidate(); });
   window.addEventListener('blur', () => pause());
@@ -318,7 +412,7 @@ async function boot(): Promise<void> {
   document.addEventListener('fullscreenchange', () => { input.clear(); pause('Display mode changed. Resume when ready.'); });
   scene.renderer.domElement.addEventListener('webglcontextlost', (e: Event) => {
     e.preventDefault(); graphicsLost = true; pause(); audio.pause(); paused = true; input.enabled = false; input.clear();
-    overlay.hidden = false; assistance.hidden = true; repair.hidden = true; title.textContent = 'Graphics interrupted'; menuText.textContent = 'Reload the page to restart the graphics engine.'; start.textContent = 'Reload required'; start.disabled = true;
+    overlay.hidden = false; assistance.hidden = true; repair.hidden = true; pumpPanel.hidden = workshopPanel.hidden = true; title.textContent = 'Graphics interrupted'; menuText.textContent = 'Reload the page to restart the graphics engine.'; start.textContent = 'Reload required'; start.disabled = true;
   });
   scene.renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
   updateEquipment(); updateCruise(); scene.render(car); updateHUD(car.telemetry, car.collisionTime > 0); updateWheel(car.telemetry); updatePerformance(); updateTiltUI();
@@ -338,13 +432,15 @@ async function boot(): Promise<void> {
         const progress = car.progress, recovery = car.recoveryCount;
         traffic.step({ progress, offset: roadOffset(car.body.translation().x, progress), speed: -car.body.linvel().z, signal: equipment.state.signal });
         const vehicles = traffic.activeVehicles();
+        const surface = roadSurface(progress, offset());
+        if (surface !== 'motorway' && cruise.state.active) cancelCruise();
         const lead = cruise.state.active && cruise.state.mode === 'adaptive' ? cruiseLeader(progress, offset(), vehicles) : undefined;
         const controls = cruise.apply(input.read(), car.telemetry, aligned() && car.collisionTime <= 0, lead);
         throttle = controls.brake > 0 ? 0 : controls.throttle;
         const beforeSpeed = car.telemetry.speed;
         car.step(controls, vehicles);
         if (car.collisionTime > 0 || car.recoveryCount !== recovery || !car.telemetry.operation.running || car.telemetry.condition.hot) cancelCruise();
-        if (car.contactIds.length || car.guardrailContact) audio.collision(beforeSpeed);
+        if (car.contactIds.length || car.guardrailContact || car.facilityContact) audio.collision(beforeSpeed);
         for (const id of car.contactIds) traffic.reportContact(id);
         if (car.recoveryCount !== recovery) { traffic.clearNear(car.progress); equipment.rebase(offset()); audio.resetTransient(); recovered = true; }
         else if (equipment.step(STEP, offset(), car.telemetry.steer, car.telemetry.operation.selector === 'D' && -car.body.linvel().z > 2)) audio.indicatorClick();
@@ -365,9 +461,27 @@ async function boot(): Promise<void> {
       }
       updateEquipment(); updateCruise(); scene.adapt(frameDt); updateWheel(car.telemetry); scene.render(car, recovered);
     }
+    if (paused && pumping()) {
+      if (!document.hasFocus()) stopPump();
+      else {
+        const access = car.pumpAccess;
+        pump.step(frameDt, access, litres => car.refuelAtPump(litres, access.bay!.id));
+        if (!pumping()) audio.pause();
+      }
+      updateHUD(car.telemetry); updateAssistance();
+    }
+    if (paused && repairing()) {
+      if (!document.hasFocus() || document.hidden) stopWorkshop();
+      else {
+        const access = car.workshopAccess;
+        workshop.step(frameDt, access, dt => car.repairAtWorkshop(dt, access.bay!.id));
+        if (!repairing()) audio.pause();
+      }
+      updateHUD(car.telemetry); updateAssistance();
+    }
     hudTime += Math.min(frameDt, .1);
     if (hudTime >= .1) {
-      hudTime = 0; if (!paused) updateHUD(car.telemetry, car.collisionTime > 0); updatePerformance(); updateTiltUI();
+      hudTime = 0; if (!paused) { updateHUD(car.telemetry, car.collisionTime > 0); updateRoute(); } updatePerformance(); updateTiltUI();
     }
   });
 }
