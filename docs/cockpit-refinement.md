@@ -1,23 +1,23 @@
-# Compact mobile cockpit
+# Unified cockpit
 
-Version 0.4.3+cockpit.5 revises the HTML/CSS/SVG driving overlay. Its design is inspired by contemporary production-car interiors: black instrument housing, restrained metallic trim, a three-spoke steering wheel and physical-style switches. No external assets or 3D interior are required. The driving-view logo and portrait rotation banner have been removed. The steering wheel hub carries a compact Balu wordmark.
+Version 0.4.3+cockpit.9 replaces the accumulated absolute-position cockpit layouts with a single bottom-aligned grid. The car retains its Balu steering wheel, metallic pedals and dark instrument housing. The windscreen contains only the three live mirrors and a settings gear button; decorative pillars, roof, bonnet and other floating controls are removed.
 
 ## Layout
 
-Landscape is preferred. The wheel is aligned with the instrument cluster; left/right indicators, horn and cruise cancellation sit in two columns beside it. The trip/route display is inside the cluster, and fuel and condition instruments sit above the pedals. The centre console starts folded. Only pause and road recovery remain in the upper-right corner; the interior mirror stays centred. The slim roof, pillars and dashboard preserve windscreen space.
+Landscape uses three non-overlapping columns: steering wheel, centre console and brake/gas pedals. The wheel and pedals have independent pointer ownership. The centre console contains the speedometer, rev counter, gear, cruise status, indicator and headlight lamps, trip distance, fuel gauge, range, average consumption, vehicle condition, coolant temperature and warning messages. Optional FPS diagnostics and tilt notifications are also inside it. Mobile uses digital readings; desktop additionally displays analogue dials and larger touch targets. In portrait the same centre console spans the width above the steering and pedal zones. The console is bottom-aligned, accounts for safe-area insets and uses normal grid flow rather than individually positioned controls.
 
-Portrait keeps the wheel below the instruments, quick controls in a bottom row and the folded console on the passenger side. Opening a console temporarily places its six controls above the cluster. All buttons retain at least 44 × 44 CSS pixel touch targets. The wheel is partially cropped in landscape, but its visible portion remains a touch target. Safe-area insets are used when positioning the main controls.
+## Controls
 
-## Operation
+All banks are folded initially. Tap Quick, Drive, Lights or Cruise to open one bank; tapping again closes it. Switching banks does not change vehicle state. Quick provides the two indicators, horn and cruise cancellation. These shortcuts are intentionally folded with the other banks instead of taking a permanent extra row on small phones. The gauge button remains accessible in every bank state and hides/restores the speed cluster only. Fuel, condition and warnings remain visible. Hidden telemetry continues updating; visibility is session-local.
 
-Tap Drive, Lights or Cruise to open the corresponding panel; tap it again to fold it. The selected transmission, lighting and assistance states do not change when opening or closing panels. The steering-column shortcuts stay available. The tabs expose their expanded state and point to the relevant panel via `aria-controls`.
+The Service button opens the pause/service dialog, with the existing contextual fuel-pump or workshop interface and roadside assistance. Return to road is available inside that dialog rather than on the windscreen; it preserves existing fuel and condition recovery semantics. The settings gear pauses and expands Driving settings. Escape and Resume drive retain their previous meaning. All keyboard driving shortcuts and parking/ignition interlocks are unchanged.
 
-The speedometer, RPM, gear, cruise target, equipment lamps, route, distance, fuel level, range, consumption, condition and coolant temperature remain visible. Driving physics, traffic, damage, service transactions, sounds and keyboard shortcuts are unchanged.
+## Implementation and validation
 
-## Validation
+- `index.html`: semantic regions, stable telemetry and action IDs, four control banks, one windscreen settings button.
+- `src/styles.css`: shared responsive grid, transparent mirror apertures, compact digital mobile and larger desktop instruments. Menu and service styles are retained.
+- `src/main.ts`: bank switching and paused service/settings routing.
+- `src/core/cockpit.ts`: shared bank-state logic; `src/input/dashboard.ts` retains native dashboard toggle activation.
+- `tests/browser/drive.spec.ts`: screen bounds, hit targets, non-overlap, warning placement, service/settings and recovery routes, bank state and visibility. Dedicated live mirror coverage is retained.
 
-The static HTML/CSS checks exercise eight viewport sizes and four console states, checking actual pointer hit targets, minimum dimensions, mirror aperture bounds, component overlap and long instrument readings. The 152 existing dependency-free unit tests pass. Full WebGL/Rapier runtime and device ergonomics require local testing.
-
-## Mirror visibility
-
-The mirror render targets are composited into the main WebGL canvas behind the cockpit overlay. The mirror housings must remain transparent, with the rim drawn using an inset shadow. Only the glass placeholder is opaque before the first mirror render. Pixel-level browser checks verify both states across compact portrait and landscape layouts.
+The change does not modify Three.js rendering, Rapier physics, traffic, audio, fuel, repairs or other simulation models. Full runtime integration still requires npm dependencies and local gameplay testing.

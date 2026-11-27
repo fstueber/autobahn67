@@ -1,6 +1,6 @@
 # Autobahn Unlimited
 
-A mobile-first browser driving adventure. Version 0.4.3+cockpit.2, **Compact Mobile Cockpit**, builds on the Repair Workshops release, which adds two drive-in repair bays at every service area, inspection, incremental full repairs and engine cooling. Functional petrol pumps from 0.4.2 remain available. The first exit is at 800 m of global road progress, with subsequent junctions every 4.8 km. The previous vehicle condition, fuel, traffic, mirrors and sound systems remain intact. The solid roadside and median guardrails from the v0.3.1 hotfix are retained. The selector usability hotfix allows single-tap P/R/D selection at rest and N while coasting, with the accelerator released.
+A mobile-first browser driving adventure. Version 0.4.3+cockpit.9, **Unified Cockpit**, builds on the Repair Workshops release, which adds two drive-in repair bays at every service area, inspection, incremental full repairs and engine cooling. Functional petrol pumps from 0.4.2 remain available. The first exit is at 800 m of global road progress, with subsequent junctions every 4.8 km. The previous vehicle condition, fuel, traffic, mirrors and sound systems remain intact. The solid roadside and median guardrails from the v0.3.1 hotfix are retained. The selector usability hotfix allows single-tap P/R/D selection at rest and N while coasting, with the accelerator released.
 
 ## Start locally
 
@@ -21,7 +21,7 @@ npm test                 # unit, physics and rendering tests
 npm run build            # strict TypeScript check and static production bundle
 npm run preview          # serve dist locally
 npx playwright install chromium
-npm run test:browser     # run after the build
+npm run test:browser     # builds fresh dist and starts its own preview server
 ```
 
 ## Controls
@@ -34,19 +34,20 @@ npm run test:browser     # run after the build
 | Select P/R/N/D | Release GAS and tap the selector (stop for P/R/D) | Release W/Up and press 1/2/3/4 (or P/R/N) |
 | Start / stop engine | Stop in P/N, hold BRAKE and tap START/STOP | Hold S and press I |
 | Parking brake | Tap Ⓟ at rest; hold BRAKE to release | B |
-| Indicators | Quick left/right arrow beside wheel, or Lights | Q / E |
+| Indicators | Quick or Lights → left/right arrow | Q / E |
 | Hazard lights | Lights → triangle | X |
 | Low / high beam | Lights → LOW / HIGH | L / K |
-| Horn | Quick horn beside wheel, or Lights → HORN | H |
+| Horn | Quick → horn, or Lights → HORN | H |
 | Assistance mode | Cruise → CC / ACC / LIM | C |
-| Set / resume / cancel | Cruise → SET / RES / OFF; quick cancel beside wheel | T / Y / U |
+| Set / resume / cancel | Cruise → SET / RES / OFF; Quick → cancel | T / Y / U |
 | Adjust target speed | Cruise → + / − | + / − |
-| Pause / resume | Pause / resume button | Escape |
-| Recover to road | Return-to-road button | Return-to-road button |
+| Hide / show speed dashboard | Gauge button in centre console | Focus button and press Enter or Space |
+| Pause / resume | Settings gear / Resume drive | Escape |
+| Recover to road | Service → Return to road | Escape → Return to road |
 
 Steering and a pedal can be operated simultaneously. In touch mode the wheel self-centres on release. Tilt is optional; touch and keyboard can override it. Open Driving settings on the start or pause screen for steering sensitivity, graphics quality, independent mirror quality, frame rate and fullscreen. Tilt requires a secure context; a plain HTTP LAN URL may not provide sensor access. Sound settings are available separately from the start and pause menus; master, engine, traffic and road/effects levels plus mute are saved locally. Audio starts only after Start/Resume. The brake overrides the accelerator. A new journey starts with 12 L of petrol in a 50 L tank. The cockpit shows fuel level, estimated range and average consumption. If the tank runs dry, brake to a stop and request roadside assistance for 5 L; ordinary road recovery does not refill the tank. Fuel state is session-local. The vehicle starts at rest with its engine running and D selected. Reverse is limited to 25 km/h. Select P or N and hold the brake to switch the engine off or on. P and the independent parking brake hold the car and prevent propulsion. Ordinary recovery preserves the ignition, selector and parking brake. Leaving the road reduces grip and acceleration, and travelling far off road triggers recovery. The median and both outer guardrails have fixed, solid Rapier collision barriers.
 
-The Drive, Lights and Cruise banks share a compact centre console, folded by default. Tap a bank to open it or tap again to fold it away. The driving view has no logo; the trip meter is part of the instrument cluster. Permanent shortcuts beside the wheel and all instrument lamps remain accessible regardless of bank. See [Cockpit refinement](docs/cockpit-refinement.md). Lights and indicators are session-local and survive ordinary recovery. High beam returns to low beam when toggled off. The horn is a short pulse per press.
+The cockpit has three bottom zones in landscape: steering wheel on the left, all instruments and options in the centre, and the pedals on the right. Quick, Drive, Lights and Cruise share one collapsible bank area; Service opens the paused service menu. The gear icon is the only windscreen button. Tap the centre-console gauge button to hide or restore the instrument cluster without hiding fuel, condition or warning messages. See [Cockpit refinement](docs/cockpit-refinement.md). Lights and indicators are session-local and survive ordinary recovery. High beam returns to low beam when toggled off. The horn is a short pulse per press.
 
 Cruise assistance never steers. CC and ACC require a minimum activation speed of 30 km/h; LIM can be set at rest. Braking cancels CC/ACC, and pausing or recovery cancels all assistance. ACC can hold a stopped vehicle until RES or manual takeover. See [Cruise control](docs/cruise-control.md) for details.
 

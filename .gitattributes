@@ -1,0 +1,81 @@
+# ------------------------------------------------------------
+# Graffiti Git attributes
+# ------------------------------------------------------------
+
+# Normalize text files to LF on all platforms.
+# Ensures deterministic generated artifacts and consistent
+# line endings across Windows, Linux and macOS.
+* text=auto eol=lf
+
+# ------------------------------------------------------------
+# Windows scripts
+# ------------------------------------------------------------
+
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# ------------------------------------------------------------
+# Binary images
+# ------------------------------------------------------------
+
+*.avif binary
+*.bmp binary
+*.gif binary
+*.ico binary
+*.jpeg binary
+*.jpg binary
+*.png binary
+*.webp binary
+
+# SVG images are XML-based text files.
+*.svg text eol=lf
+
+# ------------------------------------------------------------
+# Binary fonts
+# ------------------------------------------------------------
+
+*.eot binary
+*.otf binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+
+# ------------------------------------------------------------
+# Binary audio and video
+# ------------------------------------------------------------
+
+*.aac binary
+*.avi binary
+*.m4a binary
+*.mov binary
+*.mp3 binary
+*.mp4 binary
+*.ogg binary
+*.wav binary
+*.webm binary
+
+# ------------------------------------------------------------
+# Binary documents
+# ------------------------------------------------------------
+
+*.docx binary
+*.pdf binary
+*.pptx binary
+*.xlsx binary
+
+# ------------------------------------------------------------
+# Archives and compressed files
+# ------------------------------------------------------------
+
+*.7z binary
+*.gz binary
+*.tgz binary
+*.zip binary
+
+# ------------------------------------------------------------
+# Other binary formats
+# ------------------------------------------------------------
+
+*.dll binary
+*.exe binary
+*.wasm binary

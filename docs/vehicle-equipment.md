@@ -4,7 +4,7 @@ Version 0.3.2 introduces session-local equipment independently of the powertrain
 
 ## Controls
 
-The Drive and Lights control banks share the same cockpit footprint. Both banks have six 44 px controls and two bank selectors. Keyboard actions work independently of the visible bank. Secondary pointers activate on release inside their owned button, independently of driving pointers. Interrupted or obsolete gestures are ignored.
+The Drive and Lights control banks share the centre-console footprint with Quick and Cruise. Drive and Lights each have six controls with at least 44 px touch targets. Keyboard actions work independently of the visible bank. Secondary pointers activate on release inside their owned button, independently of driving pointers. Interrupted or obsolete gestures are ignored.
 
 | Action | Keyboard | Behaviour |
 | --- | --- | --- |

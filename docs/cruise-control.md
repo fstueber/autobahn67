@@ -24,4 +24,4 @@ The targets range from 30–190 km/h. SET and RES require D, running engine, fue
 
 ## Verification
 
-`npm run test:unit` covers activation, target limits, manual overrides, standstill hold, eligibility, leader selection and a simplified longitudinal closed-loop simulation. `tests/browser/drive.spec.ts` includes all three cockpit control banks and a limiter lifecycle regression. The dependency-based production build and integration tests need a local npm install; verify speed settling, braking distances and ACC stop/resume on real devices before relying on the tuning.
+`npm run test:unit` covers activation, target limits, manual overrides, standstill hold, eligibility, leader selection and a simplified longitudinal closed-loop simulation. `tests/browser/drive.spec.ts` includes the cockpit control banks and a limiter lifecycle regression. The dependency-based production build and integration tests need a local npm install; verify speed settling, braking distances and ACC stop/resume on real devices before relying on the tuning.

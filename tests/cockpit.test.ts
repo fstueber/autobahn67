@@ -7,6 +7,8 @@ test('cockpit bank can be switched, folded and reopened', () => {
   assert.equal(toggleCockpitBank('equipment', 'equipment'), null);
   assert.equal(toggleCockpitBank(null, 'cruise'), 'cruise');
   assert.equal(toggleCockpitBank('cruise', 'drive'), 'drive');
+  assert.equal(toggleCockpitBank('drive', 'quick'), 'quick');
+  assert.equal(toggleCockpitBank('quick', 'quick'), null);
 });
 test('instrument scale has the correct endpoints and midpoint', () => {
   assert.equal(dialAngle(0, 190), -126);

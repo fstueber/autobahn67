@@ -1,5 +1,5 @@
 /** Presentation-only cockpit state; never changes the driving simulation. */
-export type CockpitBank = 'drive' | 'equipment' | 'cruise';
+export type CockpitBank = 'quick' | 'drive' | 'equipment' | 'cruise';
 
 /** Select another bank, or fold the currently selected bank into the dashboard. */
 export function toggleCockpitBank(current: CockpitBank | null, requested: CockpitBank): CockpitBank | null {

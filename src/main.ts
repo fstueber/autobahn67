@@ -22,6 +22,7 @@ import { DrivingAudio } from './audio/driving-audio.ts';
 import { parseAudioSettings } from './core/audio.ts';
 import type { AudioSettings } from './core/audio.ts';
 import { DrivingInput } from './input/controls.ts';
+import { bindDashboardToggle } from './input/dashboard.ts';
 import { FullscreenControl } from './input/fullscreen.ts';
 import { screenAngle } from './input/tilt.ts';
 import type { OperationResult, Selector } from './core/operation.ts';
@@ -47,6 +48,7 @@ const warning = element('warning'), fps = element('performance'), tiltNotice = e
 const rpmNeedle = document.getElementById('rpm-needle')!, speedNeedle = document.getElementById('speed-needle')!;
 const wheelArt = document.getElementById('wheel-art')!;
 const input = new DrivingInput(element('wheel'), element('gas'), element('brake'));
+bindDashboardToggle(element<HTMLButtonElement>('dashboard-toggle'), element('instrument-cluster'));
 const settingsKey = 'autobahn-unlimited.mobile.v1';
 let stored: string | null = null;
 try { stored = localStorage.getItem(settingsKey); } catch { /* Private/storage-blocked browsers still work. */ }
@@ -269,7 +271,7 @@ async function boot(): Promise<void> {
     paused = true; cancelCruise(); operationEpoch++; audio.pause(); updateAudioStatus(); input.enabled = false; input.clear(); input.tilt.invalidate(); accumulator = 0; last = undefined;
     scene.performance.reset(); updateHUD(car.telemetry, car.collisionTime > 0); updatePerformance(); updateTiltUI();
     title.textContent = 'Pit stop.'; menuText.textContent = reason;
-    start.textContent = 'Resume drive'; overlay.hidden = false; overlay.scrollTop = 0;
+    start.textContent = 'Resume drive'; element('reset').hidden = false; overlay.hidden = false; overlay.scrollTop = 0;
     if (car.workshopAccess.bay) { title.textContent = 'Repair workshop.'; menuText.textContent = 'Park inside a blue repair bay and switch off the engine for a full service.'; }
     else if (car.pumpAccess.bay) { title.textContent = 'Petrol station.'; menuText.textContent = 'Refuel at a marked pump bay, then continue your journey.'; }
     else if (stranded()) { title.textContent = 'Roadside assistance.'; menuText.textContent = 'Your car is stopped. Request fuel or an emergency repair as needed, then resume.'; }
@@ -279,7 +281,7 @@ async function boot(): Promise<void> {
   const resume = () => {
     if (graphicsLost || document.hidden || stranded() || servicing()) return;
     pump.reset(); workshop.reset(); pumpPanel.hidden = workshopPanel.hidden = true;
-    started = true; paused = false; audio.start(); input.clear(); input.tilt.calibrate(); tiltMessage = ''; input.enabled = true; overlay.hidden = true;
+    started = true; paused = false; audio.start(); input.clear(); input.tilt.calibrate(); tiltMessage = ''; input.enabled = true; element('reset').hidden = true; overlay.hidden = true;
     start.blur(); last = undefined; accumulator = 0; hudTime = 0; scene.performance.reset(); updateTiltUI(); updatePerformance();
   };
   start.disabled = false; start.textContent = 'Start driving  ›';
@@ -348,12 +350,12 @@ async function boot(): Promise<void> {
   for (const button of selectors) bindControl(button, () => operate(button.dataset.selector as Selector));
   bindControl(ignition, () => operate('ignition'));
   bindControl(parkingBrake, () => operate('parking'));
-  const tabs = ['drive', 'equipment', 'cruise'] as const;
-  const panels = ['.operation-panel', '.equipment-panel', '.cruise-panel'];
+  const tabs = ['quick', 'drive', 'equipment', 'cruise'] as const;
+  const panels = ['#quick-bank', '#drive-bank', '#equipment-bank', '#cruise-bank'];
   let selectedBank: CockpitBank | null = null;
   const switchBank = (bank: number) => {
     // Tapping the selected bank folds the controls into the dashboard. The
-    // permanent steering-column shortcuts remain available while folded.
+    // compact console displays only one bank at a time.
     selectedBank = toggleCockpitBank(selectedBank, tabs[bank]);
     operationEpoch++;
     document.querySelector<HTMLElement>('.vehicle-controls')!.dataset.bank = selectedBank ?? 'closed';
@@ -393,7 +395,14 @@ async function boot(): Promise<void> {
     const cruiseActions: Record<string, CruiseAction> = { KeyC:'mode', KeyT:'set', KeyY:'resume', KeyU:'cancel', Equal:'plus', Minus:'minus', NumpadAdd:'plus', NumpadSubtract:'minus' };
     const cruiseAction = cruiseActions[e.code]; if (cruiseAction) { e.preventDefault(); operateCruise(cruiseAction); }
   });
-  element('pause').addEventListener('click', () => pause());
+  element('pause').addEventListener('click', () => {
+    pause();
+    element<HTMLDetailsElement>('settings').open = true;
+  });
+  bindControl(element<HTMLButtonElement>('service-panel-tab'), () => {
+    element<HTMLDetailsElement>('settings').open = false;
+    pause('Service and roadside assistance. Park in a marked bay to refuel or repair.');
+  });
   element('reset').addEventListener('click', () => { if (graphicsLost) return; stopService(); pump.reset(); workshop.reset(); input.clear(); cancelCruise(); audio.resetTransient(); car.reset(); updateRoute(); equipment.rebase(offset()); updateEquipment(); traffic.clearNear(car.progress); accumulator = 0; updateHUD(car.telemetry, car.collisionTime > 0); updateWheel(car.telemetry); scene.render(car, true); if (paused) updateAssistance(); });
   window.addEventListener('keydown', e => { if (e.code === 'Escape' && !e.defaultPrevented && !(e.target instanceof HTMLSelectElement) && started && !graphicsLost) { e.preventDefault(); if (paused && servicing()) { stopService(); updateAssistance(); } else if (paused) resume(); else pause(); } });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); input.clear(); input.tilt.invalidate(); } });

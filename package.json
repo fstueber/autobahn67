@@ -1,6 +1,6 @@
 {
   "name": "autobahn-unlimited",
-  "version": "0.4.3+cockpit.5",
+  "version": "0.4.3+cockpit.10",
   "private": true,
   "type": "module",
   "scripts": {

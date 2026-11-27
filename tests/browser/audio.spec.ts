@@ -80,28 +80,61 @@ test('horn and indicator click produce independent procedural effects', async ({
     return ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
       .replace(/^import .*?;\s*$/gm, '').replace(/^export \{\};?\s*$/gm, '').replace(/\bexport /g, '');
   }));
+  // Use a secure localhost origin for AudioWorklet, without loading the game.
+  await page.route('**/__audio-effects-test', route => route.fulfill({
+    contentType: 'text/html', body: '<!doctype html><html><body></body></html>'
+  }));
+  await page.goto('/__audio-effects-test');
   await page.setContent('<button id="activate">Activate</button><script>' + modules.join('\n') + `
     window.audio = new DrivingAudio({...DEFAULT_AUDIO});
     document.querySelector('#activate').onclick=()=>audio.start();
     </script>`);
   await page.click('#activate'); await expect.poll(() => page.evaluate('audio.state')).toBe('running');
-  await installAnalyser(page);
-  // Sample in the browser rather than using the default polling interval, which could miss a short click.
+  // Measure every audio render quantum, not main-thread timer samples. A busy
+  // renderer can otherwise miss a complete 45 ms relay or 320 ms horn pulse.
+  await page.evaluate(async () => {
+    const { context } = (window as unknown as { audio: { context: AudioContext } }).audio;
+    const source = `class PeakMeter extends AudioWorkletProcessor {
+      constructor() {
+        super(); this.peak = 0;
+        this.port.onmessage = () => this.port.postMessage(this.peak);
+      }
+      process(inputs) {
+        for (const channel of inputs[0] || []) {
+          let energy = 0;
+          for (const sample of channel) energy += sample * sample;
+          if (channel.length) this.peak = Math.max(this.peak, Math.sqrt(energy / channel.length));
+        }
+        return true;
+      }
+    }
+    registerProcessor('peak-meter', PeakMeter);`;
+    const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+    try { await context.audioWorklet.addModule(url); }
+    finally { URL.revokeObjectURL(url); }
+  });
   const peak = (command: 'horn' | 'relay') => page.evaluate(async command => {
-    const w = window as unknown as { audio: { horn(): void; indicatorClick(): void }; rms(): number };
-    if (command === 'horn') w.audio.horn(); else w.audio.indicatorClick();
-    // Await each sample so exceptions reject page.evaluate instead of leaving an
-    // unresolved promise behind an interval callback that throws.
-    let maximum = 0;
-    const deadline = performance.now() + 450;
-    do {
-      maximum = Math.max(maximum, w.rms());
-      await new Promise<void>(resolve => setTimeout(resolve, 10));
-    } while (performance.now() < deadline);
-    return maximum;
+    const { audio } = window as unknown as { audio: {
+      context: AudioContext; gate: GainNode; horn(): void; indicatorClick(): void;
+    } };
+    const ctx = audio.context;
+    const meter = new AudioWorkletNode(ctx, 'peak-meter', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+    // The worklet outputs silence; the existing audible graph is unchanged.
+    audio.gate.connect(meter); meter.connect(ctx.destination);
+    try {
+      // Allow the graph connection to reach the render thread before playback.
+      const ready = ctx.currentTime + .08;
+      while (ctx.currentTime < ready) await new Promise<void>(resolve => setTimeout(resolve, 10));
+      const end = ctx.currentTime + .55;
+      if (command === 'horn') audio.horn(); else audio.indicatorClick();
+      while (ctx.currentTime < end) await new Promise<void>(resolve => setTimeout(resolve, 10));
+      return await new Promise<number>(resolve => {
+        meter.port.onmessage = event => resolve(Number(event.data));
+        meter.port.postMessage('read');
+      });
+    } finally { audio.gate.disconnect(meter); meter.disconnect(); meter.port.close(); }
   }, command);
   expect(await peak('horn')).toBeGreaterThan(.001);
-  await page.waitForTimeout(100);
   expect(await peak('relay')).toBeGreaterThan(.0001);
   await page.evaluate('audio.pause()'); await expect.poll(() => page.evaluate('audio.state')).toBe('suspended');
 });

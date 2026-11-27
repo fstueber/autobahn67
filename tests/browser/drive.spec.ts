@@ -1,4 +1,33 @@
 import { test, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+// These scenarios exercise controls, not rendering quality. Use supported
+// settings to avoid competing with several software-rendered mirror cameras
+// on shared CI runners. Dedicated live mirror tests retain their defaults.
+async function startControlScenario(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    localStorage.setItem('autobahn-unlimited.mobile.v1', JSON.stringify({
+      sensitivity: 'normal', quality: 'low', mirrorQuality: 'off', showFps: false
+    }));
+  });
+  await page.goto('/');
+  await expect(page.locator('#start')).toHaveText(/Start driving/);
+  await page.locator('#start').click();
+  await expect(page.locator('#overlay')).toBeHidden();
+}
+
+
+// Verify the actual served production HTML rather than just the source fixture.
+test('served production build contains the unified cockpit', async ({ request }) => {
+  const response = await request.get('/');
+  expect(response.ok()).toBe(true);
+  const html = await response.text();
+  for (const id of ['quick-panel-tab', 'service-panel-tab', 'dashboard-toggle']) {
+    expect(html, `Missing ${id}: rebuild dist from the unified cockpit source`).toContain(`id="${id}"`);
+  }
+  expect(html).toContain('aria-label="Settings and pause"');
+  expect(html.indexOf('id="reset"')).toBeGreaterThan(html.indexOf('id="overlay"'));
+});
 
 test('initializes, accelerates, pauses, resumes and resets', async ({ page }) => {
   const errors: string[] = [];
@@ -10,12 +39,12 @@ test('initializes, accelerates, pauses, resumes and resets', async ({ page }) =>
   await page.keyboard.down('ArrowUp');
   try { await expect.poll(async () => Number(await page.locator('#speed').textContent()), { timeout: 15000 }).toBeGreaterThan(12); }
   finally { await page.keyboard.up('ArrowUp'); }
-  await page.getByRole('button', { name: 'Pause game' }).click();
+  await page.getByRole('button', { name: 'Settings and pause' }).click();
   const speed = await page.locator('#speed').textContent();
   await page.waitForTimeout(400);
   await expect(page.locator('#speed')).toHaveText(speed!);
-  await page.getByRole('button', { name: 'Resume drive' }).click();
   await page.getByRole('button', { name: 'Return to road' }).click();
+  await page.getByRole('button', { name: 'Resume drive' }).click();
   await expect(page.locator('#speed')).toHaveText('0');
   expect(errors).toEqual([]);
 });
@@ -52,7 +81,7 @@ test('cockpit controls remain reachable on compact mobile viewports', async ({ p
   for (const [width, height] of [[874, 402], [667, 375], [390, 844], [320, 568]]) {
     await page.setViewportSize({ width, height });
     const result = await page.evaluate(() => {
-      return ['wheel', 'gas', 'brake', 'reset', 'pause'].map(id => {
+      return ['wheel', 'gas', 'brake', 'pause', 'dashboard-toggle', 'service-panel-tab'].map(id => {
         const element = document.getElementById(id)!;
         const r = element.getBoundingClientRect();
         const visibleHeight = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
@@ -146,7 +175,7 @@ test('traffic is populated at startup and remains bounded during driving', async
     expect(await trafficCount()).toBeGreaterThan(12);
     expect(await trafficCount()).toBeLessThanOrEqual(48);
   } finally { await page.keyboard.up('ArrowUp'); }
-  await page.getByRole('button', { name: 'Pause game' }).click();
+  await page.getByRole('button', { name: 'Settings and pause' }).click();
   const count = await trafficCount();
   await page.waitForTimeout(300);
   expect(await trafficCount()).toBe(count);
@@ -165,7 +194,7 @@ test('mirror apertures fit the cockpit without blocking primary controls', async
     const issues = await page.evaluate(() => {
       const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
       const overlap = (a: DOMRect, b: DOMRect) => Math.min(a.right,b.right)>Math.max(a.left,b.left) && Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top);
-      const controls = ['#wheel','#gas','#brake','#reset','#pause','.trip'];
+      const controls = ['#wheel','#gas','#brake','#pause','.centre-console'];
       const issues: string[] = [];
       for (const id of ['rear','left','right']) {
         const glass = rect(`#mirror-${id} .mirror-glass`);
@@ -235,6 +264,8 @@ test('all mirror views initialize, switch off, and restore persisted quality', a
   await page.locator('#start').click();
   await expect(page.locator('#overlay')).toBeHidden();
   await expect(page.locator('.mirror-ready')).toHaveCount(3);
+  await page.locator('#service-panel-tab').click();
+  await expect(page.locator('#reset')).toBeVisible();
   await page.locator('#reset').click();
   await expect(page.locator('.mirror-ready')).toHaveCount(3);
   expect(errors).toEqual([]);
@@ -276,8 +307,8 @@ test('fuel consumption is paused with simulation and recovery does not refuel', 
   const stopped = await litres();
   await page.waitForTimeout(400);
   expect(await litres()).toBe(stopped);
-  await page.locator('#start').click();
   await page.locator('#reset').click();
+  await page.locator('#start').click();
   expect(await litres()).toBeLessThanOrEqual(stopped);
   await expect(page.locator('#fuel-range')).not.toHaveText('0');
   await expect(page.locator('#assistance')).toBeHidden();
@@ -310,10 +341,8 @@ test('vehicle operation controls fit all cockpit layouts', async ({ page }) => {
   }
 });
 
-test('selector and ignition interlocks work with keyboard brake and secondary touch', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.locator('#start')).toHaveText(/Start driving/);
-  await page.locator('#start').click();
+test('selector accepts stationary shifts and rejects accelerator-held shifts', async ({ page }) => {
+  await startControlScenario(page);
   await page.locator('#drive-panel-tab').click();
   for (const [id, gear] of [['n', 'N'], ['p', 'P'], ['r', 'R'], ['d', 'D1']]) {
     await page.locator(`#select-${id}`).click();
@@ -330,6 +359,13 @@ test('selector and ignition interlocks work with keyboard brake and secondary to
     await expect(page.locator('#warning')).toHaveText('Release the accelerator first');
     await expect(page.locator('#gear')).toHaveText('N');
   } finally { await page.keyboard.up('KeyW'); }
+});
+
+test('secondary touch selects reverse while holding the brake', async ({ page }) => {
+  await startControlScenario(page);
+  await page.locator('#drive-panel-tab').click();
+  await page.keyboard.press('KeyN');
+  await expect(page.locator('#gear')).toHaveText('N');
   // A second thumb must work even when no native click is synthesized.
   await page.locator('#brake').dispatchEvent('pointerdown', { pointerId: 21, pointerType: 'touch', isPrimary: true, button: 0 });
   try {
@@ -341,6 +377,13 @@ test('selector and ignition interlocks work with keyboard brake and secondary to
     await expect(reverse).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#gear')).toHaveText('R');
   } finally { await page.locator('#brake').dispatchEvent('pointerup', { pointerId: 21, pointerType: 'touch' }); }
+});
+
+test('keyboard brake and ignition interlocks allow stopping and restarting the engine', async ({ page }) => {
+  await startControlScenario(page);
+  await page.locator('#drive-panel-tab').click();
+  await page.keyboard.press('KeyR');
+  await expect(page.locator('#gear')).toHaveText('R');
   await page.keyboard.down('KeyS');
   try {
     await page.keyboard.press('Digit1');
@@ -352,10 +395,10 @@ test('selector and ignition interlocks work with keyboard brake and secondary to
     await expect(page.locator('#ignition')).toHaveText('STOP');
     await page.keyboard.press('Digit4');
     await expect(page.locator('#gear')).toHaveText('D1');
-  } finally { await page.keyboard.up('KeyS'); }
+  } finally { if (!page.isClosed()) await page.keyboard.up('KeyS'); }
 });
 
-test('three control banks fit all cockpit layouts', async ({ page }) => {
+test('four control banks fit all cockpit layouts', async ({ page }) => {
   const { readFile } = await import('node:fs/promises');
   const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
   const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
@@ -363,11 +406,11 @@ test('three control banks fit all cockpit layouts', async ({ page }) => {
     .replace('<script type="module" src="/src/main.ts"></script>', ''));
   for (const [width,height] of [[874,402],[667,375],[568,320],[390,844],[320,568],[1280,720]]) {
     await page.setViewportSize({width,height});
-    for (const bank of [0,1,2]) {
+    for (const bank of [0,1,2,3]) {
       const issues = await page.evaluate(bank => {
         document.getElementById('overlay')!.hidden = true;
-        document.querySelector<HTMLElement>('.vehicle-controls')!.dataset.bank = ['drive','equipment','cruise'][bank];
-        ['.operation-panel','.equipment-panel','.cruise-panel'].forEach((selector,i) => { document.querySelector<HTMLElement>(selector)!.hidden = i !== bank; });
+        document.querySelector<HTMLElement>('.vehicle-controls')!.dataset.bank = ['quick','drive','equipment','cruise'][bank];
+        ['#quick-bank','.operation-panel','.equipment-panel','.cruise-panel'].forEach((selector,i) => { document.querySelector<HTMLElement>(selector)!.hidden = i !== bank; });
         const panel = document.querySelector('.vehicle-controls')!.getBoundingClientRect();
         const overlaps = (r: DOMRect) => Math.min(r.right,panel.right)>Math.max(r.left,panel.left) && Math.min(r.bottom,panel.bottom)>Math.max(r.top,panel.top);
         const issues: string[] = [];
@@ -387,8 +430,7 @@ test('three control banks fit all cockpit layouts', async ({ page }) => {
 });
 
 test('equipment buttons and keyboard update independent dashboard state', async ({ page }) => {
-  await page.goto('/'); await expect(page.locator('#start')).toHaveText(/Start driving/);
-  await page.locator('#start').click(); await page.locator('#equipment-panel-tab').click();
+  await startControlScenario(page); await page.locator('#equipment-panel-tab').click();
   await expect(page.locator('#select-d')).toBeHidden();
   await page.locator('#signal-left').click(); await expect(page.locator('#signal-left')).toHaveAttribute('aria-pressed','true');
   await page.keyboard.press('KeyX'); await expect(page.locator('#hazard')).toHaveAttribute('aria-pressed','true');
@@ -399,13 +441,14 @@ test('equipment buttons and keyboard update independent dashboard state', async 
   await page.locator('#horn').click(); await page.locator('#drive-panel-tab').click();
   await expect(page.locator('#select-d')).toBeVisible();
   await expect(page.locator('#equipment-status')).toHaveAttribute('aria-label','Indicators: hazard; headlights: high');
+  await page.locator('#service-panel-tab').click();
+  await expect(page.locator('#reset')).toBeVisible();
   await page.locator('#reset').click(); await expect(page.locator('#equipment-status')).toHaveAttribute('aria-label','Indicators: hazard; headlights: high');
 });
 
 
 test('speed limiter is selectable at rest and pause cancels assistance', async ({ page }) => {
-  await page.goto('/'); await expect(page.locator('#start')).toHaveText(/Start driving/);
-  await page.locator('#start').click(); await page.locator('#cruise-panel-tab').click();
+  await startControlScenario(page); await page.locator('#cruise-panel-tab').click();
   await expect(page.locator('#select-d')).toBeHidden();
   await page.locator('#cruise-set').click(); // conventional cruise requires motion
   await expect(page.locator('#cruise-set')).toHaveAttribute('aria-pressed','false');
@@ -418,6 +461,8 @@ test('speed limiter is selectable at rest and pause cancels assistance', async (
   await expect(page.locator('#cruise-set')).toHaveAttribute('aria-pressed','false');
   await page.locator('#cruise-resume').click();
   await expect(page.locator('#cruise-set')).toHaveAttribute('aria-pressed','true');
+  await page.locator('#service-panel-tab').click();
+  await expect(page.locator('#reset')).toBeVisible();
   await page.locator('#reset').click();
   await expect(page.locator('#cruise-set')).toHaveAttribute('aria-pressed','false');
 });
@@ -436,15 +481,16 @@ test('vehicle condition is visible and healthy cars cannot request emergency rep
   await expect(page.locator('#condition-temperature')).toHaveText(temperature!);
 });
 
-test('folded cockpit keeps quick controls available and in sync with equipment and assistance', async ({ page }) => {
-  await page.goto('/'); await expect(page.locator('#start')).toHaveText(/Start driving/);
-  await page.locator('#start').click();
+test('quick bank folds independently and keeps indicator and horn state in sync', async ({ page }) => {
+  await startControlScenario(page);
   await expect(page.locator('#drive-panel-tab')).toHaveAttribute('aria-expanded', 'false');
   await page.locator('#drive-panel-tab').click();
   await expect(page.locator('#drive-bank')).toBeVisible();
   await page.locator('#drive-panel-tab').click();
   await expect(page.locator('#drive-panel-tab')).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('#drive-bank')).toBeHidden();
+  await expect(page.locator('#quick-bank')).toBeHidden();
+  await page.locator('#quick-panel-tab').click();
   await page.locator('#quick-left').click();
   await expect(page.locator('#quick-left')).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#equipment-panel-tab').click();
@@ -452,19 +498,25 @@ test('folded cockpit keeps quick controls available and in sync with equipment a
   await page.locator('#signal-right').click();
   await expect(page.locator('#quick-right')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#quick-left')).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('#quick-panel-tab').click();
   await page.locator('#quick-horn').click();
+});
+
+test('quick bank keeps cruise cancellation in sync', async ({ page }) => {
+  await startControlScenario(page);
   await page.locator('#cruise-panel-tab').click();
   await page.locator('#cruise-mode').click(); await page.locator('#cruise-mode').click();
   await page.locator('#cruise-set').click();
   await expect(page.locator('#cruise-set')).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#cruise-panel-tab').click();
+  await page.locator('#quick-panel-tab').click();
   await page.locator('#quick-cruise-cancel').click();
   await expect(page.locator('#cruise-status')).not.toHaveClass(/active/);
   await page.locator('#cruise-panel-tab').click();
   await expect(page.locator('#cruise-set')).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('all four cockpit layouts keep quick controls and instruments unobstructed', async ({ page }) => {
+test('unified cockpit keeps instruments and controls in the three bottom zones', async ({ page }) => {
   const { readFile } = await import('node:fs/promises');
   const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
   const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
@@ -483,25 +535,33 @@ test('all four cockpit layouts keep quick controls and instruments unobstructed'
   });
   for (const [width, height] of [[874,402],[667,375],[568,320],[390,844],[320,568],[1280,720],[844,390],[640,360]]) {
     await page.setViewportSize({width,height});
-    for (const bank of ['drive','equipment','cruise','closed']) {
+    for (const bank of ['quick','drive','equipment','cruise','closed']) {
       const issues = await page.evaluate(bank => {
         document.getElementById('overlay')!.hidden = true;
         const console = document.querySelector<HTMLElement>('.vehicle-controls')!;
         console.dataset.bank = bank;
-        for (const name of ['drive','equipment','cruise']) {
+        for (const name of ['quick','drive','equipment','cruise']) {
           document.getElementById(`${name}-bank`)!.hidden = name !== bank;
           document.getElementById(`${name}-panel-tab`)!.setAttribute('aria-expanded', String(name === bank));
         }
+        for (const [id,message] of Object.entries({warning:'OUT OF FUEL · Brake to a stop for assistance',performance:'60 FPS · 65% scale · 48 vehicles','tilt-notice':'Tilt unavailable · use the wheel'})) { const el = document.getElementById(id)!; el.hidden = false; el.textContent = message; }
         const visible = (el: Element) => el.getClientRects().length > 0;
         const issues: string[] = [];
-        for (const el of document.querySelectorAll('.vehicle-controls button,.stalk-controls button,#wheel,#gas,#brake,#reset,#pause')) {
+        for (const el of document.querySelectorAll('.centre-console button,#wheel,#gas,#brake,#pause')) {
           if (!visible(el)) continue;
           const r = el.getBoundingClientRect();
           const visibleHeight = Math.min(r.bottom,innerHeight) - Math.max(r.top,0);
           const hit = document.elementFromPoint(r.x+r.width/2, Math.max(r.top,0)+visibleHeight/2);
           if (r.width<44 || visibleHeight<44 || r.left<0 || r.right>innerWidth || !hit?.closest(`#${el.id}`)) issues.push(`invalid target ${el.id}`);
         }
-        const groups = [...document.querySelectorAll('.vehicle-controls,.stalk-controls button,.fuel-console,.instrument-cluster,#wheel,#gas,#brake,.mirror-glass,#reset,#pause')].filter(visible);
+        const centre = document.querySelector('.centre-console')!.getBoundingClientRect();
+        if (innerWidth > innerHeight) {
+          if (document.getElementById('wheel')!.getBoundingClientRect().right > centre.left + .1 || centre.right > document.querySelector('.pedals')!.getBoundingClientRect().left + .1) issues.push('three-zone layout violated');
+        }
+        if (innerWidth > innerHeight && centre.bottom < innerHeight - 12) issues.push('console not bottom aligned');
+        if (document.querySelectorAll('.topbar button').length !== 1 || !document.querySelector('.topbar #pause')) issues.push('extra windscreen control');
+        for (const id of ['warning','performance','tilt-notice','dashboard-toggle','quick-bank']) if (!document.getElementById(id)!.closest('.centre-console')) issues.push(`outside centre console: ${id}`);
+        const groups = [...document.querySelectorAll('.vehicle-tabs,.operation-panel,.equipment-panel,.cruise-panel,.quick-controls,.console-status,.fuel-console,.instrument-cluster,#wheel,#gas,#brake,.mirror-glass,#pause')].filter(visible);
         for (let i=0;i<groups.length;i++) for (let j=i+1;j<groups.length;j++) {
           const a=groups[i].getBoundingClientRect(), b=groups[j].getBoundingClientRect();
           if (Math.min(a.right,b.right)>Math.max(a.left,b.left)+.1 && Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+.1) issues.push(`overlap ${groups[i].id || groups[i].className} / ${groups[j].id || groups[j].className}`);
@@ -565,4 +625,56 @@ test('workshop panel is initially hidden and its controls fit small scrollable m
       expect(rect.y).toBeGreaterThanOrEqual(-1); expect(rect.y+rect.height).toBeLessThanOrEqual(height+1);
     }
   }
+});
+
+
+test('speed dashboard can be hidden and restored while driving', async ({ page }, info) => {
+  await startControlScenario(page);
+  const toggle = page.locator('#dashboard-toggle');
+  const cluster = page.locator('#instrument-cluster');
+  const activate = async () => {
+    if (info.project.name === 'mobile-chromium') await toggle.tap();
+    else await toggle.click();
+  };
+  await expect(cluster).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await activate();
+  await expect(cluster).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toBeVisible();
+  for (const selector of ['#wheel', '#gas', '#brake', '#pause', '#service-panel-tab', '.fuel-console', '#quick-panel-tab', '#drive-panel-tab'])
+    await expect(page.locator(selector)).toBeVisible();
+  await page.keyboard.down('ArrowUp');
+  try {
+    await expect.poll(async () => Number(await page.locator('#speed').textContent()), { timeout: 15000 }).toBeGreaterThan(5);
+  } finally { await page.keyboard.up('ArrowUp'); }
+  await page.locator('#pause').click();
+  await page.locator('#start').click();
+  await expect(cluster).toBeHidden();
+  await activate();
+  await expect(cluster).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  // Keyboard activation must also work without a duplicate pointer toggle.
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(cluster).toBeHidden();
+  await page.keyboard.press('Space');
+  await expect(cluster).toBeVisible();
+});
+
+
+test('settings and Service open the pause dialog; recovery lives inside it', async ({ page }) => {
+  await startControlScenario(page);
+  await expect(page.locator('#reset')).toBeHidden();
+  await page.locator('#pause').click();
+  await expect(page.locator('#overlay')).toBeVisible();
+  await expect(page.locator('#settings')).toHaveJSProperty('open', true);
+  await expect(page.locator('#reset')).toBeVisible();
+  await page.locator('#start').click();
+  await page.locator('#service-panel-tab').click();
+  await expect(page.locator('#overlay')).toBeVisible();
+  await expect(page.locator('#settings')).toHaveJSProperty('open', false);
+  await expect(page.locator('#reset')).toBeVisible();
+  await page.locator('#reset').click();
+  await expect(page.locator('#speed')).toHaveText('0');
 });
