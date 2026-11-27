@@ -31,7 +31,12 @@ export class DrivingMirrors {
   private profile: MirrorProfile | null = null;
   private force = true;
   quality: MirrorQuality = 'auto';
-  constructor(private readonly host: HTMLElement, private readonly renderer: THREE.WebGLRenderer) {
+  private readonly host: HTMLElement;
+  private readonly renderer: THREE.WebGLRenderer;
+
+  constructor(host: HTMLElement, renderer: THREE.WebGLRenderer) {
+    this.host = host;
+    this.renderer = renderer;
     const uv = this.geometry.getAttribute('uv');
     for (let i = 0; i < uv.count; i++) uv.setX(i, reflectedU(uv.getX(i)));
     uv.needsUpdate = true;
