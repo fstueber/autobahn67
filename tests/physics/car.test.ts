@@ -2,6 +2,7 @@ import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Car, initializePhysics } from '../../src/physics/car.ts';
 import { MAX_SPEED, roadCenter, roadOffset, roadSlope, STEP } from '../../src/core/driving.ts';
+import { Traffic, VEHICLE_LENGTH } from '../../src/traffic/traffic.ts';
 import type { Controls } from '../../src/core/driving.ts';
 
 const neutral: Controls = { steer: 0, throttle: 0, brake: 0 };
@@ -72,4 +73,46 @@ test('speed governor enforces the maximum even with an externally imposed veloci
   assert.ok(car.telemetry.speed <= 190.0001);
   const v = car.body.linvel();
   assert.ok(Math.hypot(v.x, v.z) <= MAX_SPEED + 0.0001);
+}));
+
+// Kinematic traffic uses the same road-relative pose as rendering. A static
+// test vehicle makes the expected contact independent of the AI policy.
+
+test('player cannot drive through a stopped traffic vehicle and contact is reported', () => withCar(car => {
+  const base = new Traffic().sample(0).find(v => v.kind === 'sedan')!;
+  const obstacle = { ...base, id: 'stopped', direction: 1 as const, lane: 0, progress: 18, offset: 3.75, speed: 0 };
+  let hit = false;
+  for (let i = 0; i < 360; i++) {
+    car.step(gas, [obstacle]);
+    hit ||= car.contactIds.includes(obstacle.id);
+  }
+  assert.ok(hit, 'expected a physical contact');
+  assert.ok(car.progress < obstacle.progress - VEHICLE_LENGTH.sedan / 2, `progress ${car.progress}`);
+  assert.equal(car.trafficColliderCount, 1);
+  car.reset();
+  assert.equal(car.trafficColliderCount, 0);
+}));
+
+test('adjacent and distant traffic do not block the player and stale proxies are removed', () => withCar(car => {
+  const base = new Traffic().sample(0).find(v => v.kind === 'sedan')!;
+  const adjacent = { ...base, id: 'adjacent', direction: 1 as const, lane: 1, progress: 15, offset: 0, speed: 0 };
+  for (let i = 0; i < 240; i++) { car.step(gas, [adjacent, {...adjacent, id: 'distant', progress: 900}]); assert.equal(car.contactIds.length, 0); }
+  assert.ok(car.progress > 15);
+  car.step(neutral, []);
+  assert.equal(car.trafficColliderCount, 0);
+}));
+
+test('traffic collider origin shift does not create a spurious collision', () => withCar(car => {
+  const base = new Traffic().sample(0).find(v => v.kind === 'sedan')!;
+  const s = 2047.9, slope = roadSlope(s), heading = -Math.atan(slope);
+  car.body.setTranslation({ x: roadCenter(s) + 3.75 * Math.hypot(1,slope), y: .75, z: -s }, true);
+  car.body.setRotation({ x:0,y:Math.sin(heading/2),z:0,w:Math.cos(heading/2) }, true);
+  car.body.setLinvel({x:slope*20,y:0,z:-20}, true);
+  const obstacle = { ...base, id:'rebase', direction:1 as const, lane:0, offset:3.75, progress:s+45, speed:0 };
+  car.step(neutral,[obstacle]);
+  assert.ok(car.worldOrigin > 2048);
+  car.step(neutral,[obstacle]);
+  assert.equal(car.contactIds.length,0);
+  assert.equal(car.trafficColliderCount,1);
+  assert.ok(car.telemetry.speed < 80);
 }));

@@ -4,8 +4,8 @@ import { angleDelta, DEFAULT_SETTINGS, dragSteering, parseSettings, PerformanceP
 
 test('settings recover from invalid storage and preserve individual valid values', () => {
   for (const input of [null, '{', 'null', '42', '[]']) assert.deepEqual(parseSettings(input), DEFAULT_SETTINGS);
-  assert.deepEqual(parseSettings('{"quality":"low","sensitivity":"bad","showFps":true}'), { quality: 'low', sensitivity: 'normal', showFps: true });
-  assert.deepEqual(parseSettings('{"quality":"high","sensitivity":"quick","showFps":"yes"}'), { quality: 'high', sensitivity: 'quick', showFps: false });
+  assert.deepEqual(parseSettings('{"quality":"low","sensitivity":"bad","showFps":true}'), { quality: 'low', sensitivity: 'normal', showFps: true, mirrorQuality: 'auto' });
+  assert.deepEqual(parseSettings('{"quality":"high","sensitivity":"quick","showFps":"yes"}'), { quality: 'high', sensitivity: 'quick', showFps: false, mirrorQuality: 'auto' });
 });
 test('drag steering has a dead zone, symmetric response and clamps at full lock', () => {
   assert.equal(dragSteering(2, 150, 'normal'), 0);

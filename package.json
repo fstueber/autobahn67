@@ -1,16 +1,17 @@
 {
   "name": "autobahn-unlimited",
-  "version": "0.1.3",
+  "version": "0.2.4",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "npm run check && vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "npm run test:unit && npm run test:physics",
+    "test": "npm run test:unit && npm run test:physics && npm run test:rendering",
     "test:browser": "playwright test",
-    "test:unit": "node --experimental-strip-types --test tests/driving.test.ts tests/scenery.test.ts tests/mobile.test.ts",
+    "test:unit": "node --experimental-strip-types --test tests/driving.test.ts tests/scenery.test.ts tests/mobile.test.ts tests/traffic.test.ts tests/driver.test.ts tests/lane-change.test.ts tests/mirrors.test.ts tests/audio.test.ts",
     "test:physics": "node --experimental-strip-types --test tests/physics/*.test.ts",
+    "test:rendering": "node --experimental-strip-types --test tests/rendering/*.test.ts",
     "check": "tsc --noEmit"
   },
   "dependencies": {

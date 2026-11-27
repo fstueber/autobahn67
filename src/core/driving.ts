@@ -3,6 +3,8 @@ export const STEP = 1 / 60;
 export const MAX_SPEED = 190 / 3.6;
 export const LANE_WIDTH = 3.75;
 export const ROAD_HALF = 3 * LANE_WIDTH / 2;
+/** Centre offset of the opposing carriageway, including the median. */
+export const OPPOSITE_CENTER = -2 * ROAD_HALF - 4.5;
 export const SHOULDER_WIDTH = 3;
 export const VEHICLE_MASS = 1350;
 export const WHEELBASE = 2.64;

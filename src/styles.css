@@ -114,3 +114,41 @@
   .mobile-settings { margin-top: 9px; }
 }
 @media (max-width: 360px) { .settings-grid { grid-template-columns: minmax(0,1fr); } }
+
+/* v0.2.3 – the renderer composites live reflected views in these apertures.
+   The housings do not intercept touch or cover the pedals/steering wheel. */
+.mirrors { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.mirror { position: absolute; padding: 5px; border: 1px solid #73818b; border-radius: 9px; box-shadow: 0 3px 7px #10151b80, inset 0 0 0 3px #141c24; }
+.mirror[hidden] { display: none !important; }
+.mirror-glass { width: 100%; height: 100%; background: #233440; outline: 1px solid #0c141a; }
+.mirror-ready .mirror-glass { background: transparent; }
+.rear-mirror { left: 50%; transform: translateX(-50%); top: calc(max(12px, env(safe-area-inset-top)) + 54px); width: clamp(122px, 23vw, 224px); height: clamp(36px, 10vh, 61px); }
+.left-mirror, .right-mirror { top: 40%; width: clamp(73px, 13vw, 138px); height: clamp(36px, 10vh, 65px); }
+.left-mirror { left: max(5%, calc(env(safe-area-inset-left) + 5px)); }
+.right-mirror { right: max(5%, calc(env(safe-area-inset-right) + 5px)); }
+/* Keep notifications below the interior mirror instead of obscuring its image. */
+.warning { top: calc(max(12px, env(safe-area-inset-top)) + 54px + clamp(36px, 10vh, 61px) + 7px); }
+@media (orientation: landscape) and (max-height: 430px) {
+  .rear-mirror { top: max(12px, env(safe-area-inset-top)); width: clamp(108px, 20vw, 190px); }
+  .trip { position: static; transform: none; margin-left: auto; padding: 6px 8px; }
+  .trip strong { font-size: 15px; }
+  .topbar { gap: 7px; }
+  .warning { top: calc(max(12px, env(safe-area-inset-top)) + 50px); }
+}
+@media (orientation: portrait) {
+  .rear-mirror { top: calc(max(12px, env(safe-area-inset-top)) + 58px); width: clamp(120px, 44vw, 200px); }
+  .left-mirror, .right-mirror { top: 49%; width: clamp(72px, 23vw, 108px); }
+  .orientation-hint { top: calc(max(12px, env(safe-area-inset-top)) + 58px + clamp(36px, 10vh, 61px) + 8px); }
+  .warning { top: calc(max(12px, env(safe-area-inset-top)) + 58px + clamp(36px, 10vh, 61px) + 44px); }
+}
+
+@media (orientation: portrait) {
+  .performance { top: calc(max(12px, env(safe-area-inset-top)) + 58px + clamp(36px, 10vh, 61px) + 82px); }
+  .tilt-notice { top: calc(max(12px, env(safe-area-inset-top)) + 58px + clamp(36px, 10vh, 61px) + 112px); max-width: 85%; }
+}
+
+/* Audio settings are reachable on touch devices without consuming cockpit space. */
+.audio-mute { grid-column: 1 / -1; }
+.audio-slider > span { display: flex; justify-content: space-between; gap: 8px; }
+.audio-slider output { font-variant-numeric: tabular-nums; color: var(--accent); }
+.audio-slider input { width: 100%; min-height: 44px; margin: 0; accent-color: var(--accent); touch-action: pan-y; }

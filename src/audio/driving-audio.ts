@@ -1,0 +1,147 @@
+import { engineMix, MAX_AUDIO_VOICES, selectTrafficSounds } from '../core/audio.ts';
+import type { AudioSettings, EngineSample, Listener, SoundVehicle } from '../core/audio.ts';
+
+interface Voice { id: string | null; oscillator: OscillatorNode; filter: BiquadFilterNode; gain: GainNode; pan: StereoPannerNode | null }
+interface Noise { source: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode }
+const smooth = (param: AudioParam, value: number, now: number, time = .055) => {
+  param.cancelScheduledValues(now); param.setTargetAtTime(value, now, time);
+};
+/** One lazily activated Web Audio graph. All long-running sources are reused, and
+ * traffic voices are capped regardless of world size. The simulation never depends on audio. */
+export class DrivingAudio {
+  private context: AudioContext | null = null;
+  private master!: GainNode;
+  private gate!: GainNode;
+  private engineBus!: GainNode;
+  private trafficBus!: GainNode;
+  private effectsBus!: GainNode;
+  private engine!: OscillatorNode;
+  private harmonic!: OscillatorNode;
+  private engineFilter!: BiquadFilterNode;
+  private engineGain!: GainNode;
+  private wind!: Noise;
+  private road!: Noise;
+  private impact!: Noise;
+  private shift!: Noise;
+  private voices: Voice[] = [];
+  private active = false;
+  private unavailable = false;
+  private lastGear: number | null = null;
+  private lastImpact = -Infinity;
+  private lastUpdate = -Infinity;
+  private settings: AudioSettings;
+  constructor(settings: AudioSettings) { this.settings = { ...settings }; }
+  get state(): string { return this.unavailable ? 'unavailable' : this.context?.state ?? 'idle'; }
+  get voiceCount(): number { return this.voices.length; }
+  get needsUpdate(): boolean {
+    return this.active && !this.settings.muted && this.context?.state === 'running' && this.context.currentTime - this.lastUpdate >= 1 / 30;
+  }
+  /** A teleport or recovery is not a gear change or a new collision. */
+  resetTransient(): void {
+    this.lastGear = null; this.lastImpact = -Infinity; this.lastUpdate = -Infinity;
+    const ctx = this.context; if (!ctx || this.unavailable) return;
+    for (const gain of [this.impact.gain, this.shift.gain, ...this.voices.map(v => v.gain)]) {
+      gain.gain.cancelScheduledValues(ctx.currentTime); gain.gain.setValueAtTime(0, ctx.currentTime);
+    }
+    for (const voice of this.voices) voice.id = null;
+  }
+  private bus(ctx: AudioContext, destination: AudioNode, initial = 0): GainNode {
+    const node = ctx.createGain(); node.gain.value = initial; node.connect(destination); return node;
+  }
+  private noise(ctx: AudioContext, buffer: AudioBuffer, destination: AudioNode, type: BiquadFilterType, cutoff: number, offset: number): Noise {
+    const source = ctx.createBufferSource(); source.buffer = buffer; source.loop = true;
+    const filter = ctx.createBiquadFilter(); filter.type = type; filter.frequency.value = cutoff; filter.Q.value = .5;
+    const gain = this.bus(ctx, destination); source.connect(filter).connect(gain); source.start(0, offset); return { source, filter, gain };
+  }
+  private init(): AudioContext {
+    const Constructor = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Constructor) throw new Error('Web Audio is not available');
+    const ctx = new Constructor(); this.context = ctx;
+    // Limiter is a final safety net for transient mixing; user gains stay below unity.
+    const limiter = ctx.createDynamicsCompressor(); limiter.threshold.value = -18; limiter.knee.value = 12; limiter.ratio.value = 8; limiter.attack.value = .003; limiter.release.value = .15; limiter.connect(ctx.destination);
+    this.gate = this.bus(ctx, limiter); this.master = this.bus(ctx, this.gate);
+    this.engineBus = this.bus(ctx, this.master); this.trafficBus = this.bus(ctx, this.master); this.effectsBus = this.bus(ctx, this.master);
+    this.engineGain = this.bus(ctx, this.engineBus); this.engineFilter = ctx.createBiquadFilter(); this.engineFilter.type = 'lowpass'; this.engineFilter.Q.value = .7; this.engineFilter.connect(this.engineGain);
+    this.engine = ctx.createOscillator(); this.engine.type = 'triangle'; this.engine.frequency.value = 850 / 30; this.engine.connect(this.engineFilter); this.engine.start();
+    this.harmonic = ctx.createOscillator(); this.harmonic.type = 'sawtooth'; this.harmonic.frequency.value = 850 / 15; this.harmonic.connect(this.bus(ctx, this.engineFilter, .24)); this.harmonic.start();
+    const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), data = buffer.getChannelData(0);
+    let seed = 0x12345678;
+    for (let i = 0; i < data.length; i++) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; data[i] = seed / 2147483648 - 1; }
+    this.wind = this.noise(ctx, buffer, this.effectsBus, 'bandpass', 1000, 0);
+    this.road = this.noise(ctx, buffer, this.effectsBus, 'lowpass', 950, .41);
+    this.impact = this.noise(ctx, buffer, this.effectsBus, 'lowpass', 650, .83);
+    this.shift = this.noise(ctx, buffer, this.engineBus, 'bandpass', 340, 1.22);
+    for (let i = 0; i < MAX_AUDIO_VOICES; i++) {
+      const oscillator = ctx.createOscillator(); oscillator.type = 'triangle'; oscillator.frequency.value = 50;
+      const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.Q.value = .5;
+      const pan = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+      const gain = this.bus(ctx, pan ?? this.trafficBus);
+      if (pan) pan.connect(this.trafficBus);
+      oscillator.connect(filter).connect(gain); oscillator.start(); this.voices.push({ id: null, oscillator, filter, gain, pan });
+    }
+    this.setSettings(this.settings); return ctx;
+  }
+  setSettings(settings: AudioSettings): void {
+    this.settings = { ...settings };
+    const ctx = this.context; if (!ctx || this.unavailable) return;
+    const now = ctx.currentTime;
+    smooth(this.master.gain, settings.muted ? 0 : settings.master, now);
+    smooth(this.engineBus.gain, settings.engine, now); smooth(this.trafficBus.gain, settings.traffic, now); smooth(this.effectsBus.gain, settings.effects, now);
+  }
+  /** Invoke synchronously inside Start/Resume or unmute gesture, before awaiting anything. */
+  start(): void {
+    this.active = true;
+    if (this.unavailable || this.settings.muted) return;
+    try {
+      const ctx = this.context ?? this.init();
+      smooth(this.gate.gain, 1, ctx.currentTime, .025);
+      void ctx.resume().catch(() => { /* Browser may require another explicit gesture. */ });
+    } catch {
+      this.unavailable = true;
+      if (this.context) void this.context.close().catch(() => {});
+    }
+  }
+  /** Immediately mute before suspending, including when a resume promise is pending. */
+  pause(): void {
+    this.active = false; this.lastGear = null; this.lastUpdate = -Infinity; this.lastImpact = -Infinity;
+    const ctx = this.context; if (!ctx || this.unavailable) return;
+    const now = ctx.currentTime;
+    for (const gain of [this.gate, this.engineGain, this.wind.gain, this.road.gain, this.impact.gain, this.shift.gain, ...this.voices.map(v => v.gain)]) {
+      gain.gain.cancelScheduledValues(now); gain.gain.setValueAtTime(0, now);
+    }
+    for (const voice of this.voices) voice.id = null;
+    void ctx.suspend().catch(() => {});
+  }
+  private burst(node: Noise, gain: number, duration: number, now: number): void {
+    node.gain.gain.cancelScheduledValues(now); node.gain.gain.setValueAtTime(gain, now); node.gain.gain.exponentialRampToValueAtTime(.0001, now + duration); node.gain.gain.setValueAtTime(0, now + duration + .01);
+  }
+  /** Called on new contact events, not persistent overlap. Rate-limited to avoid repeated noise. */
+  collision(speedKmh: number): void {
+    const ctx = this.context;
+    if (!this.active || this.settings.muted || !ctx || ctx.state !== 'running' || ctx.currentTime - this.lastImpact < .35) return;
+    this.lastImpact = ctx.currentTime; this.burst(this.impact, .10 + .22 * Math.min(1, Math.max(0, speedKmh / 120)), .22, ctx.currentTime);
+  }
+  update(sample: EngineSample, listener: Listener, sources: readonly SoundVehicle[]): void {
+    const ctx = this.context;
+    if (!this.active || this.settings.muted || !ctx || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    // Audio parameter scheduling at up to 30 Hz; DSP itself runs on the audio thread.
+    if (now - this.lastUpdate < 1 / 30) return;
+    this.lastUpdate = now;
+    const mix = engineMix(sample);
+    smooth(this.engine.frequency, mix.frequency, now); smooth(this.harmonic.frequency, mix.frequency * 2, now);
+    smooth(this.engineGain.gain, mix.engine, now); smooth(this.engineFilter.frequency, mix.cutoff, now);
+    smooth(this.wind.gain.gain, mix.wind, now); smooth(this.road.gain.gain, mix.road, now); smooth(this.road.filter.frequency, mix.roadCutoff, now);
+    if (this.lastGear !== null && this.lastGear !== sample.gear) this.burst(this.shift, .10, .12, now);
+    this.lastGear = sample.gear;
+    const sounds = selectTrafficSounds(listener, sources), ids = new Set(sounds.map(s => s.id));
+    for (const voice of this.voices) if (voice.id !== null && !ids.has(voice.id)) { voice.id = null; smooth(voice.gain.gain, 0, now); }
+    for (const sound of sounds) {
+      const voice = this.voices.find(v => v.id === sound.id) ?? this.voices.find(v => v.id === null);
+      if (!voice) continue;
+      if (voice.id !== sound.id) { voice.gain.gain.cancelScheduledValues(now); voice.gain.gain.setValueAtTime(0, now); voice.id = sound.id; }
+      smooth(voice.oscillator.frequency, sound.frequency, now); smooth(voice.filter.frequency, sound.cutoff, now);
+      smooth(voice.gain.gain, sound.gain, now); if (voice.pan) smooth(voice.pan.pan, sound.pan, now);
+    }
+  }
+}

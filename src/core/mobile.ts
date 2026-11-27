@@ -1,9 +1,10 @@
 import { clamp } from './driving.ts';
+import type { MirrorQuality } from './mirrors.ts';
 
 export type Sensitivity = 'gentle' | 'normal' | 'quick';
 export type Quality = 'auto' | 'low' | 'balanced' | 'high';
-export interface MobileSettings { sensitivity: Sensitivity; quality: Quality; showFps: boolean }
-export const DEFAULT_SETTINGS: MobileSettings = { sensitivity: 'normal', quality: 'auto', showFps: false };
+export interface MobileSettings { sensitivity: Sensitivity; quality: Quality; showFps: boolean; mirrorQuality: MirrorQuality }
+export const DEFAULT_SETTINGS: MobileSettings = { sensitivity: 'normal', quality: 'auto', showFps: false, mirrorQuality: 'auto' };
 
 /** Validate independently so old or malformed stored settings cannot prevent startup. */
 export function parseSettings(raw: string | null): MobileSettings {
@@ -12,7 +13,8 @@ export function parseSettings(raw: string | null): MobileSettings {
     return {
       sensitivity: ['gentle', 'normal', 'quick'].includes(v?.sensitivity) ? v.sensitivity : 'normal',
       quality: ['auto', 'low', 'balanced', 'high'].includes(v?.quality) ? v.quality : 'auto',
-      showFps: v?.showFps === true
+      showFps: v?.showFps === true,
+      mirrorQuality: ['auto', 'off', 'low', 'balanced', 'high'].includes(v?.mirrorQuality) ? v.mirrorQuality : 'auto'
     };
   } catch { return { ...DEFAULT_SETTINGS }; }
 }

@@ -127,3 +127,76 @@ test('mobile settings remain reachable on compact screens', async ({ page }) => 
     }
   }
 });
+
+// Running-game smoke test: traffic is populated even when the player is stopped.
+test('traffic is populated at startup and remains bounded during driving', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/');
+  await expect(page.locator('#start')).toBeEnabled();
+  await page.locator('#settings summary').click();
+  await page.locator('#show-fps').check();
+  const trafficCount = async () => Number((await page.locator('#performance').textContent())?.match(/(\d+) vehicles/)?.[1] ?? 0);
+  await expect.poll(trafficCount).toBeGreaterThan(12);
+  expect(await trafficCount()).toBeLessThanOrEqual(48);
+  await page.locator('#start').click();
+  await page.keyboard.down('ArrowUp');
+  try {
+    await expect.poll(async () => Number(await page.locator('#speed').textContent()), { timeout: 15000 }).toBeGreaterThan(20);
+    expect(await trafficCount()).toBeGreaterThan(12);
+    expect(await trafficCount()).toBeLessThanOrEqual(48);
+  } finally { await page.keyboard.up('ArrowUp'); }
+  await page.getByRole('button', { name: 'Pause game' }).click();
+  const count = await trafficCount();
+  await page.waitForTimeout(300);
+  expect(await trafficCount()).toBe(count);
+  expect(errors).toEqual([]);
+});
+
+test('mirror apertures fit the cockpit without blocking primary controls', async ({ page }) => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
+  await page.setContent(html.replace('<link rel="stylesheet" href="/src/styles.css" />', `<style>${css}</style>`)
+    .replace('<script type="module" src="/src/main.ts"></script>', ''));
+  await page.locator('#overlay').evaluate(el => { (el as HTMLElement).hidden = true; });
+  for (const [width, height] of [[874,402],[667,375],[568,320],[390,844],[320,568],[1280,720]]) {
+    await page.setViewportSize({ width, height });
+    const issues = await page.evaluate(() => {
+      const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+      const overlap = (a: DOMRect, b: DOMRect) => Math.min(a.right,b.right)>Math.max(a.left,b.left) && Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top);
+      const controls = ['#wheel','#gas','#brake','#reset','#pause','.trip','.brand'];
+      const issues: string[] = [];
+      for (const id of ['rear','left','right']) {
+        const glass = rect(`#mirror-${id} .mirror-glass`);
+        if (glass.left<0 || glass.top<0 || glass.right>innerWidth || glass.bottom>innerHeight || glass.width<40 || glass.height<20) issues.push(`${id} aperture out of bounds`);
+        for (const selector of controls) if (overlap(glass,rect(selector))) issues.push(`${id} overlaps ${selector}`);
+      }
+      return issues;
+    });
+    expect(issues, `${width}x${height}`).toEqual([]);
+  }
+});
+
+test('all mirror views initialize, switch off, and restore persisted quality', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto('/');
+  await expect(page.locator('#start')).toBeEnabled();
+  await expect(page.locator('.mirror-ready')).toHaveCount(3);
+  await page.locator('#settings summary').click();
+  await page.locator('#mirror-quality').selectOption('off');
+  await expect(page.locator('.mirror[hidden]')).toHaveCount(3);
+  await page.reload();
+  await expect(page.locator('#start')).toBeEnabled();
+  await page.locator('#settings summary').click();
+  await expect(page.locator('#mirror-quality')).toHaveValue('off');
+  await page.locator('#mirror-quality').selectOption('low');
+  await expect(page.locator('.mirror-ready')).toHaveCount(3);
+  await page.locator('#start').click();
+  await expect(page.locator('#overlay')).toBeHidden();
+  await expect(page.locator('.mirror-ready')).toHaveCount(3);
+  await page.locator('#reset').click();
+  await expect(page.locator('.mirror-ready')).toHaveCount(3);
+  expect(errors).toEqual([]);
+});

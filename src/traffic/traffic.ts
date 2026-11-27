@@ -1,0 +1,278 @@
+import { LANE_WIDTH, OPPOSITE_CENTER, roadCenter, roadSlope, STEP } from '../core/driving.ts';
+import { seededRandom } from '../core/scenery.ts';
+import { advanceDriver, driverAcceleration } from './driver.ts';
+import type { DriverProfile, Leader } from './driver.ts';
+import { INDICATOR_LEAD, LANE_CHANGE_DURATION, LANE_CHANGE_COOLDOWN, laneChangeMotion, laneChangeScore, laneChangeVelocity } from './lane-change.ts';
+import type { LaneChange, Follower } from './lane-change.ts';
+
+export const TRAFFIC_BEHIND = 160;
+export const TRAFFIC_AHEAD = 780;
+export const MAX_TRAFFIC = 48;
+const BUFFER = 80;
+const MAX_PER_LANE = MAX_TRAFFIC / 6;
+const JITTER = 12;
+export type VehicleKind = 'sedan' | 'hatchback' | 'truck';
+export type Direction = 1 | -1;
+export const VEHICLE_LENGTH: Readonly<Record<VehicleKind, number>> = { sedan: 4.65, hatchback: 4, truck: 15 };
+export interface TrafficVehicle {
+  readonly id: string;
+  readonly kind: VehicleKind;
+  readonly direction: Direction;
+  /** Lane number in the traffic's own direction, 0 = rightmost. */
+  readonly lane: number;
+  readonly progress: number;
+  readonly offset: number;
+  /** Longitudinal speed in m/s, positive for either direction. */
+  readonly speed: number;
+  readonly color: number;
+  readonly profile: DriverProfile;
+  readonly acceleration: number;
+  readonly braking: boolean;
+  /** Source lane remains reserved until the manoeuvre finishes. */
+  readonly change?: LaneChange;
+  readonly cooldown?: number;
+  readonly lateralSpeed?: number;
+  readonly contactYield?: number;
+  /** -1 left, +1 right, in the driver's own direction. */
+  readonly indicator?: -1 | 1;
+  readonly indicatorOn?: boolean;
+}
+/** Player projected onto the same road coordinate as AI traffic. */
+export interface TrafficPlayer {
+  readonly progress: number;
+  readonly offset: number;
+  /** Signed derivative of progress, positive along the player's normal carriageway. */
+  readonly speed: number;
+}
+interface Lane {
+  direction: Direction;
+  lane: number;
+  offset: number;
+  speed: number;
+  spacing: number;
+  phase: number;
+}
+const COLORS = [0xa62b30, 0x315b91, 0xb9c1c8, 0x29313b, 0xeeeeea, 0xc9a63b, 0x426b58, 0x777d85];
+const SPEEDS = [85, 115, 145];
+const SPACINGS = [160, 185, 240];
+const PHASES = [65, 105, 155];
+const LANES: Lane[] = ([1, -1] as const).flatMap(direction => SPEEDS.map((kmh, lane) => ({
+  direction, lane,
+  offset: (direction === 1 ? 0 : OPPOSITE_CENTER) + direction * (1 - lane) * LANE_WIDTH,
+  speed: kmh / 3.6, spacing: SPACINGS[lane], phase: PHASES[lane] + (direction === -1 ? 34 : 0),
+})));
+const finitePlayer = (player: TrafficPlayer) => Number.isFinite(player.progress) && Number.isFinite(player.offset) && Number.isFinite(player.speed);
+export const VEHICLE_WIDTH: Readonly<Record<VehicleKind, number>> = { sedan: 1.9, hatchback: 1.9, truck: 2.6 };
+export const laneOffset = (direction: Direction, lane: number) => (direction === 1 ? 0 : OPPOSITE_CENTER) + direction * (1 - lane) * LANE_WIDTH;
+export const occupiesLane = (v: TrafficVehicle, lane: number) => v.lane === lane || v.change?.target === lane;
+const halfLength = (v: TrafficVehicle) => VEHICLE_LENGTH[v.kind] / 2;
+
+/** Stateful, fixed-step traffic. Six lane populations share a bounded global budget.
+ * Spawn/despawn occur outside the visible window, and rendering never mutates state.
+ * IDs remain stable while a vehicle is active, including floating-origin changes.
+ * Reproducibility depends on the seed AND the sequence of player simulation inputs.
+ */
+export class Traffic {
+  private ticks = 0;
+  private center = 0;
+  private serial = 0;
+  private streams: TrafficVehicle[][] = LANES.map(() => []);
+  private readonly seed: number;
+  private readonly allowLaneChanges: boolean;
+  constructor(seed = 2026, allowLaneChanges = true) { this.allowLaneChanges = allowLaneChanges; this.seed = seed; this.populate(0); }
+  get time(): number { return this.ticks * STEP; }
+  get activeCount(): number { return this.streams.reduce((n, lane) => n + lane.length, 0); }
+
+  private makeVehicle(index: number, progress: number, slot?: number): TrafficVehicle {
+    const lane = LANES[index];
+    const serial = this.serial++;
+    const rng = seededRandom(this.seed ^ Math.imul(slot ?? serial, 0x9e3779b1) ^ Math.imul(index + 1, 0x85ebca6b) ^ (slot === undefined ? 0x7812a02b : 0));
+    const choice = rng();
+    const kind: VehicleKind = lane.lane === 0 && choice < .45 ? 'truck' : choice < .70 ? 'sedan' : 'hatchback';
+    const color = COLORS[Math.floor(rng() * COLORS.length)];
+    const truck = kind === 'truck';
+    const profile: DriverProfile = {
+      desiredSpeed: truck ? (78 + rng() * 12) / 3.6 : lane.speed * (.85 + rng() * .30),
+      acceleration: truck ? .55 + rng() * .45 : 1.1 + rng() * 1.0,
+      comfortableBraking: truck ? 1.4 + rng() * .6 : 1.8 + rng() * .8,
+      headway: truck ? 1.9 + rng() * .6 : 1.35 + rng() * .65,
+      minimumGap: truck ? 3 : 2,
+      emergencyBraking: truck ? 5 : 7,
+    };
+    return { id: `${index}:${serial}`, kind, direction: lane.direction, lane: lane.lane, progress,
+      offset: lane.offset, speed: profile.desiredSpeed * (.84 + rng() * .12), color, profile, acceleration: 0, braking: false };
+  }
+
+  /** Seed around the current road coordinate. Used on initial load or large teleports. */
+  private populate(center: number): void {
+    const from = center - TRAFFIC_BEHIND - BUFFER, to = center + TRAFFIC_AHEAD + BUFFER;
+    this.streams = LANES.map((lane, index) => {
+      const result: TrafficVehicle[] = [];
+      const first = Math.ceil((from - lane.phase - JITTER) / lane.spacing);
+      const last = Math.floor((to - lane.phase + JITTER) / lane.spacing);
+      for (let slot = first; slot <= last && result.length < MAX_PER_LANE; slot++) {
+        const rng = seededRandom(this.seed ^ Math.imul(slot, 0x7f4a7c15) ^ Math.imul(index + 1, 0x85ebca6b));
+        const progress = lane.phase + slot * lane.spacing + (rng() * 2 - 1) * JITTER;
+        if (progress < from || progress > to || Math.abs(progress - center) < 45) continue;
+        result.push(this.makeVehicle(index, progress, slot));
+      }
+      return result;
+    });
+    this.center = center;
+  }
+
+  /** Return a stable snapshot of all active vehicles, including streaming margins. */
+  activeVehicles(): TrafficVehicle[] { return this.streams.flat(); }
+
+  /** Clear nearby traffic on explicit player recovery, not during normal driving. */
+  clearNear(progress: number): void {
+    this.streams = this.streams.map(lane => lane.filter(v => Math.abs(v.progress - progress) > 20));
+  }
+
+  /** Kinematic traffic reacts to a physical player contact without simulating a second rigid body. */
+  reportContact(id: string): void {
+    this.streams = this.streams.map(lane => lane.map(v => v.id === id
+      ? { ...v, speed: v.speed * .8, braking: true, contactYield: 1.5, cooldown: Math.max(v.cooldown ?? 0, 3) } : v));
+  }
+
+  private playerInLane(car: TrafficVehicle, lane: number, player?: TrafficPlayer): boolean {
+    return !!player && Math.abs(player.offset - laneOffset(car.direction, lane)) < (car.kind === 'truck' ? 2.5 : 2.15);
+  }
+
+  private neighbors(car: TrafficVehicle, lane: number, cars: readonly TrafficVehicle[], player?: TrafficPlayer) {
+    let ahead: Leader | undefined, behind: Follower | undefined, rearGap = Infinity, rearSpeed = 0;
+    let rearCar: TrafficVehicle | undefined;
+    const d = car.direction;
+    for (const other of cars) {
+      if (other.id === car.id || other.direction !== d || !occupiesLane(other, lane)) continue;
+      const separation = d * (other.progress - car.progress), gap = Math.abs(separation) - halfLength(car) - halfLength(other);
+      if (separation >= 0) { if (!ahead || gap < ahead.gap) ahead = { gap, speed: other.speed }; }
+      else if (gap < rearGap) { rearGap = gap; rearSpeed = other.speed; rearCar = other; }
+    }
+    if (player && this.playerInLane(car, lane, player)) {
+      const separation = d * (player.progress - car.progress), gap = Math.abs(separation) - halfLength(car) - 1.85;
+      if (separation >= 0) { if (!ahead || gap < ahead.gap) ahead = { gap, speed: d * player.speed }; }
+      else if (gap < rearGap) { rearGap = gap; rearSpeed = d * player.speed; rearCar = undefined; }
+    }
+    if (rearCar) {
+      // Find the rear driver's existing leader before inserting the candidate.
+      let currentLeader: Leader | undefined;
+      for (const other of cars) {
+        const gap = d * (other.progress - rearCar.progress) - halfLength(other) - halfLength(rearCar);
+        if (other.id !== car.id && other.id !== rearCar.id && other.direction === d && occupiesLane(other, lane) && d * (other.progress - rearCar.progress) > 0 && (!currentLeader || gap < currentLeader.gap)) currentLeader = { gap, speed: other.speed };
+      }
+      behind = { profile: rearCar.profile, speed: rearCar.speed, currentLeader, newLeader: { gap: rearGap, speed: car.speed } };
+    }
+    return { ahead, behind, rearGap, rearSpeed };
+  }
+
+  /** Reserve both lanes before signalling. Decisions are sequential at 2 Hz so
+   * conflicting changes see earlier reservations; longitudinal motion uses a
+   * common snapshot, followed by a front-to-back bumper clearance guard. */
+  step(player?: TrafficPlayer): void {
+    if (player && !finitePlayer(player)) return;
+    const center = player?.progress ?? this.center;
+    if (Math.abs(center - this.center) > TRAFFIC_BEHIND + BUFFER) this.populate(center);
+    this.center = center;
+    const from = center - TRAFFIC_BEHIND - BUFFER, to = center + TRAFFIC_AHEAD + BUFFER;
+    this.ticks++;
+    const cars = this.activeVehicles();
+    if (this.allowLaneChanges && this.ticks % 30 === 0) {
+      for (let i = 0; i < cars.length; i++) {
+        const car = cars[i];
+        if (car.change || (car.cooldown ?? 0) > 0 || car.speed < 2) continue;
+        const current = this.neighbors(car, car.lane, cars, player).ahead;
+        let best = .12, target = car.lane;
+        for (const candidate of [car.lane - 1, car.lane + 1]) {
+          if (candidate < 0 || candidate > (car.kind === 'truck' ? 1 : 2)) continue;
+          const n = this.neighbors(car, candidate, cars, player);
+          const score = laneChangeScore(car.profile, car.speed, current, n.ahead, n.behind, n.rearGap, n.rearSpeed, candidate < car.lane);
+          if (score > best) { best = score; target = candidate; }
+        }
+        if (target !== car.lane) cars[i] = { ...car, change: { target, elapsed: 0 } };
+      }
+    }
+    const result: TrafficVehicle[] = [];
+    for (const d of [1, -1] as const) {
+      const previous = cars.filter(v => v.direction === d).sort((a,b) => d * (b.progress - a.progress));
+      const moved: { before: TrafficVehicle; after: TrafficVehicle }[] = [];
+      for (const car of previous) {
+        const lanes = car.change ? [car.lane, car.change.target] : [car.lane];
+        // The most restrictive lane controls longitudinal acceleration throughout the change.
+        let acceleration = car.profile.acceleration;
+        for (const lane of lanes) {
+          let leader: Leader | undefined;
+          for (const other of previous) {
+            if (other.id === car.id || !occupiesLane(other, lane)) continue;
+            const separation = d * (other.progress - car.progress);
+            if (separation < 0) continue;
+            const gap = separation - halfLength(car) - halfLength(other);
+            if (!leader || gap < leader.gap) leader = { gap, speed: other.speed };
+          }
+          if (player && this.playerInLane(car, lane, player)) {
+            const separation = d * (player.progress - car.progress);
+            const gap = separation - halfLength(car) - 1.85;
+            if (separation > 0 && (!leader || gap < leader.gap)) leader = { gap, speed: d * player.speed };
+          }
+          acceleration = Math.min(acceleration, driverAcceleration(car.profile, car.speed, leader));
+        }
+        const contactYield = Math.max(0, (car.contactYield ?? 0) - STEP);
+        if (contactYield > 0) acceleration = Math.min(acceleration, -1.5);
+        const motion = advanceDriver(car.speed, acceleration);
+        let distance = motion.distance, speed = motion.speed;
+        for (const { before, after } of moved) {
+          if (!lanes.some(lane => occupiesLane(before, lane))) continue;
+          const available = Math.max(0, d * (after.progress - car.progress) - halfLength(before) - halfLength(car) - car.profile.minimumGap);
+          if (distance > available) { distance = available; speed = Math.min(speed, after.speed, distance / STEP); }
+        }
+        const actualAcceleration = (speed - car.speed) / STEP;
+        let lane = car.lane, offset = car.offset, change = car.change, lateralSpeed = 0;
+        let cooldown = Math.max(0, (car.cooldown ?? 0) - STEP), indicator: -1 | 1 | undefined;
+        let indicatorOn = false;
+        if (change) {
+          change = { ...change, elapsed: change.elapsed + STEP };
+          const motion = laneChangeMotion(change.elapsed);
+          offset = laneOffset(d, lane) + (laneOffset(d, change.target) - laneOffset(d, lane)) * motion.fraction;
+          lateralSpeed = laneChangeVelocity(d, lane, change.target, change.elapsed);
+          indicator = change.target > lane ? -1 : 1;
+          indicatorOn = Math.floor(change.elapsed * 2) % 2 === 0;
+          if (change.elapsed >= INDICATOR_LEAD + LANE_CHANGE_DURATION) {
+            lane = change.target; offset = laneOffset(d, lane); change = undefined; cooldown = LANE_CHANGE_COOLDOWN; indicator = undefined; indicatorOn = false; lateralSpeed = 0;
+          }
+        }
+        const after = { ...car, lane, offset, change, cooldown, contactYield, lateralSpeed, indicator, indicatorOn, progress: car.progress + d * distance, speed,
+          acceleration: actualAcceleration, braking: actualAcceleration < -.6 || contactYield > 0 };
+        moved.push({ before: car, after }); result.push(after);
+      }
+    }
+    const retained = result.filter(v => v.progress >= from && v.progress <= to);
+    // Lane changes redistribute the population; enforce a GLOBAL cap, and count
+    // reservations when spawning so no new vehicle is inserted into a manoeuvre.
+    for (let i = 0; i < LANES.length; i++) {
+      const lane = LANES[i];
+      for (const edge of [from, to]) {
+        if (retained.length >= MAX_TRAFFIC) break;
+        const occupants = retained.filter(v => v.direction === lane.direction && occupiesLane(v, lane.lane));
+        if (occupants.length < MAX_PER_LANE && occupants.every(v => Math.abs(v.progress - edge) >= lane.spacing)) retained.push(this.makeVehicle(i, edge));
+      }
+    }
+    this.streams = LANES.map(lane => retained.filter(v => v.direction === lane.direction && v.lane === lane.lane));
+  }
+
+  /** Snapshot of visible vehicles. Sampling a remote coordinate never spawns cars. */
+  sample(playerProgress: number): TrafficVehicle[] {
+    if (!Number.isFinite(playerProgress)) return [];
+    const from = playerProgress - TRAFFIC_BEHIND, to = playerProgress + TRAFFIC_AHEAD;
+    return this.streams.flatMap(lane => lane.filter(v => v.progress >= from && v.progress <= to));
+  }
+}
+
+/** Match the road strip's offset convention and the player's floating origin. */
+export function trafficPose(vehicle: TrafficVehicle, origin: number): { x: number; z: number; yaw: number } {
+  const slope = roadSlope(vehicle.progress);
+  return {
+    x: roadCenter(vehicle.progress) + vehicle.offset * Math.hypot(1, slope),
+    z: origin - vehicle.progress,
+    yaw: -Math.atan(slope + (vehicle.lateralSpeed ?? 0) / (vehicle.direction * Math.max(vehicle.speed, 8))) + (vehicle.direction === -1 ? Math.PI : 0),
+  };
+}

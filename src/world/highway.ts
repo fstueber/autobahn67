@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LANE_WIDTH, ROAD_HALF, roadCenter, roadSlope } from '../core/driving.ts';
+import { LANE_WIDTH, OPPOSITE_CENTER, ROAD_HALF, roadCenter, roadSlope } from '../core/driving.ts';
 
 import { CHUNK_LENGTH as LENGTH, DELINEATOR_SPACING, gridPositions, roadsideSign, seededRandom } from '../core/scenery.ts';
 import { signTexture, surfaceTexture } from '../rendering/environment.ts';
@@ -98,7 +98,7 @@ export class Highway {
     const group = new THREE.Group();
     const start = index * LENGTH, end = start + LENGTH;
     const median = -ROAD_HALF - 2;
-    const otherCenter = -2 * ROAD_HALF - 4.5;
+    const otherCenter = OPPOSITE_CENTER;
     const strip = (mat: THREE.Material, l: number, r: number, y: number) => {
       const s = new Strip(start); s.add(start, end, l, r, y); group.add(s.mesh(mat));
     };

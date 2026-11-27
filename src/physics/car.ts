@@ -1,11 +1,18 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { automaticGear, brakeImpulse, driveForce, engineRpm, isOffroad, MAX_SPEED, normalizeControls, resistanceForce, roadCenter, roadOffset, roadSlope, SHIFT_CUT, SHIFT_INTERVAL, smoothSteering, STEP, steeringAngle, VEHICLE_MASS, WHEELBASE, WHEEL_RADIUS } from '../core/driving.ts';
+import { TrafficColliders } from './traffic-colliders.ts';
+import type { TrafficVehicle } from '../traffic/traffic.ts';
 import type { Controls, Telemetry } from '../core/driving.ts';
 
 /** Rapier chassis with four raycast wheels. Local forward is -Z; +X is the driver's right. */
 export class Car {
   readonly world: RAPIER.World;
   readonly body: RAPIER.RigidBody;
+  private readonly chassis: RAPIER.Collider;
+  private readonly trafficColliders: TrafficColliders;
+  contactIds: readonly string[] = [];
+  collisionTime = 0;
+  recoveryCount = 0;
   private readonly wheels: RAPIER.DynamicRayCastVehicleController;
   private gear = 1;
   private shiftRemaining = 0;
@@ -19,8 +26,9 @@ export class Car {
     // All rendered road segments share the same flat ground in this milestone.
     this.world.createCollider(RAPIER.ColliderDesc.cuboid(300, 0.5, 100000).setTranslation(0, -0.5, 0));
     this.body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.75, 0)
-      .setLinearDamping(0).setAngularDamping(0.7).setCanSleep(false));
-    this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.88, 0.30, 1.85).setMass(VEHICLE_MASS), this.body);
+      .setCcdEnabled(true).setLinearDamping(0).setAngularDamping(0.7).setCanSleep(false));
+    this.chassis = this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.88, 0.30, 1.85).setMass(VEHICLE_MASS).setRestitution(0), this.body);
+    this.trafficColliders = new TrafficColliders(this.world);
     this.wheels = this.world.createVehicleController(this.body);
     this.wheels.indexUpAxis = 1;
     // In Rapier 0.18.2 this is an unusual setter name, not a method.
@@ -49,6 +57,9 @@ export class Car {
     return count;
   }
   reset(initial = false): void {
+    if (!initial) this.recoveryCount++;
+    this.contactIds = []; this.collisionTime = 0;
+    this.trafficColliders.sync([], this.origin, this.progress);
     const s = initial ? 0 : this.progress;
     const slope = roadSlope(s);
     const heading = -Math.atan(slope);
@@ -64,7 +75,10 @@ export class Car {
     }
     this.telemetry = { speed: 0, rpm: 850, gear: 1, distance: this.distance, steer: 0, offroad: false };
   }
-  step(rawInput: Controls): void {
+  get trafficColliderCount(): number { return this.trafficColliders.count; }
+  step(rawInput: Controls, vehicles: readonly TrafficVehicle[] = []): void {
+    this.trafficColliders.sync(vehicles, this.origin, this.progress);
+    this.collisionTime = Math.max(0, this.collisionTime - STEP);
     const input = normalizeControls(rawInput);
     const p = this.body.translation(), v = this.body.linvel();
     const speed = Math.hypot(v.x, v.z);
@@ -90,8 +104,15 @@ export class Car {
       const impulse = Math.min(VEHICLE_MASS * speed, resistanceForce(speed, offroad, input.throttle === 0) * STEP);
       this.body.applyImpulse({ x: -v.x / speed * impulse, y: 0, z: -v.z / speed * impulse }, true);
     }
-    this.wheels.updateVehicle(STEP, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC);
+    this.wheels.updateVehicle(STEP, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC);
     this.world.step();
+    this.contactIds = this.trafficColliders.contacts(this.chassis);
+    if (this.contactIds.length) {
+      this.collisionTime = 1.5;
+      // Suppress excessive post-impact spin without overriding steering or teleporting.
+      const angular = this.body.angvel();
+      this.body.setAngvel({ x: angular.x * .45, y: angular.y * .65, z: angular.z * .45 }, true);
+    }
     const next = this.body.linvel(), local = this.body.translation();
     const actual = Math.hypot(next.x, next.z);
     if (actual > MAX_SPEED) this.body.setLinvel({ x: next.x * MAX_SPEED / actual, y: next.y, z: next.z * MAX_SPEED / actual }, true);
