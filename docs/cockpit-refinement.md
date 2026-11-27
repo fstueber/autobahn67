@@ -1,6 +1,6 @@
 # Compact mobile cockpit
 
-Version 0.4.3+cockpit.4 revises the HTML/CSS/SVG driving overlay. Its design is inspired by contemporary production-car interiors: black instrument housing, restrained metallic trim, a three-spoke steering wheel and physical-style switches. No external assets or 3D interior are required. The driving-view logo and portrait rotation banner have been removed. The steering wheel hub carries a compact Balu wordmark.
+Version 0.4.3+cockpit.5 revises the HTML/CSS/SVG driving overlay. Its design is inspired by contemporary production-car interiors: black instrument housing, restrained metallic trim, a three-spoke steering wheel and physical-style switches. No external assets or 3D interior are required. The driving-view logo and portrait rotation banner have been removed. The steering wheel hub carries a compact Balu wordmark.
 
 ## Layout
 

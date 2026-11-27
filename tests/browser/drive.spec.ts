@@ -473,6 +473,9 @@ test('all four cockpit layouts keep quick controls and instruments unobstructed'
   await expect(page.locator('.brand,.brand-icon')).toHaveCount(0);
   await expect(page.locator('.instrument-cluster .trip')).toHaveCount(1);
   await expect(page.locator('.vehicle-controls')).toHaveAttribute('data-bank', 'closed');
+  // Deliberately use wider font metrics to exercise the wrapping fallback,
+  // even on hosts where the system UI font fits the readings on one line.
+  await page.addStyleTag({ content: '.fuel-details { font-family: Arial, sans-serif; letter-spacing: .65px; }' });
   // Long values must fit the compact cluster without hiding warnings or the trip.
   await page.evaluate(() => {
     const readings = { speed:'190', gear:'D6', 'cruise-status':'ACC 190', rpm:'6.6', 'route-label':'REPAIR', distance:'99999.9', 'fuel-status':'LOW FUEL', 'fuel-litres':'50.0', 'fuel-range':'1666', 'fuel-average':'23.5', 'condition-health':'100%', 'condition-temperature':'125°C', 'condition-lamp':'STOP' };

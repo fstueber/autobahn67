@@ -1,6 +1,25 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
+
+/** Install the analyser in the browser realm. A string containing an arrow
+ * function is only evaluated as an expression by Playwright, not invoked. */
+async function installAnalyser(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      audio: { context: AudioContext; gate: GainNode };
+      rms: () => number;
+    };
+    const analyser = w.audio.context.createAnalyser();
+    w.audio.gate.connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    w.rms = () => {
+      analyser.getFloatTimeDomainData(samples);
+      return Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+    };
+  });
+  expect(await page.evaluate('typeof window.rms')).toBe('function');
+}
 
 // Exercise the real Web Audio graph without Three.js, WASM, or a physical speaker.
 // Concatenate only the three dependency-free modules in dependency order.
@@ -24,8 +43,7 @@ test('procedural audio activates, emits signal, mutes, suspends and resumes', as
   await page.click('#activate');
   await expect.poll(() => page.evaluate('audio.state')).toBe('running');
   expect(await page.evaluate('audio.voiceCount')).toBe(6);
-  await page.evaluate(`() => { window.analyser=audio.context.createAnalyser(); audio.gate.connect(analyser);
-    window.rms=()=>{const data=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(data);return Math.sqrt(data.reduce((a,v)=>a+v*v,0)/data.length);}; }`);
+  await installAnalyser(page);
   await expect.poll(() => page.evaluate<number>('rms()')).toBeGreaterThan(.001);
   await page.evaluate('audio.setSettings({...DEFAULT_AUDIO,muted:true})');
   await expect.poll(() => page.evaluate<number>('rms()')).toBeLessThan(.0001);
@@ -67,17 +85,21 @@ test('horn and indicator click produce independent procedural effects', async ({
     document.querySelector('#activate').onclick=()=>audio.start();
     </script>`);
   await page.click('#activate'); await expect.poll(() => page.evaluate('audio.state')).toBe('running');
-  await page.evaluate(`() => {
-    window.analyser=audio.context.createAnalyser(); audio.gate.connect(analyser);
-    window.rms=()=>{const d=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(d);return Math.sqrt(d.reduce((a,v)=>a+v*v,0)/d.length);};
-  }`);
+  await installAnalyser(page);
   // Sample in the browser rather than using the default polling interval, which could miss a short click.
-  const peak = (command: string) => page.evaluate<number,string>(command => new Promise(resolve => {
-    const w = window as unknown as { audio: { horn():void; indicatorClick():void }; rms():number };
+  const peak = (command: 'horn' | 'relay') => page.evaluate(async command => {
+    const w = window as unknown as { audio: { horn(): void; indicatorClick(): void }; rms(): number };
     if (command === 'horn') w.audio.horn(); else w.audio.indicatorClick();
-    let maximum = 0; const start = performance.now();
-    const timer = setInterval(() => { maximum = Math.max(maximum,w.rms()); if (performance.now()-start>450) { clearInterval(timer); resolve(maximum); } }, 10);
-  }), command);
+    // Await each sample so exceptions reject page.evaluate instead of leaving an
+    // unresolved promise behind an interval callback that throws.
+    let maximum = 0;
+    const deadline = performance.now() + 450;
+    do {
+      maximum = Math.max(maximum, w.rms());
+      await new Promise<void>(resolve => setTimeout(resolve, 10));
+    } while (performance.now() < deadline);
+    return maximum;
+  }, command);
   expect(await peak('horn')).toBeGreaterThan(.001);
   await page.waitForTimeout(100);
   expect(await peak('relay')).toBeGreaterThan(.0001);
@@ -95,8 +117,7 @@ test('refuelling sound uses the existing graph and respects mute and suspension'
     document.querySelector('#activate').onclick=()=>audio.startPump();
     </script>`);
   await page.click('#activate'); await expect.poll(() => page.evaluate('audio.state')).toBe('running');
-  await page.evaluate(`() => { window.analyser=audio.context.createAnalyser(); audio.gate.connect(analyser);
-    window.rms=()=>{const d=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(d);return Math.sqrt(d.reduce((a,v)=>a+v*v,0)/d.length);}; }`);
+  await installAnalyser(page);
   await expect.poll(() => page.evaluate<number>('rms()')).toBeGreaterThan(.0001);
   await page.evaluate('audio.setSettings({...DEFAULT_AUDIO,muted:true})');
   await expect.poll(() => page.evaluate<number>('rms()')).toBeLessThan(.0001);

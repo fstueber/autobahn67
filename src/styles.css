@@ -279,6 +279,10 @@
 .fuel-heading strong { font-size:13px; }
 .fuel-gauge { height:5px; }
 .fuel-details,.condition-details { font-size:8px; gap:2px; }
+/* Font metrics vary across Chromium installations. Keep each reading intact,
+   but let range and consumption use separate lines when space is insufficient. */
+.fuel-details { flex-wrap:wrap; column-gap:4px; row-gap:1px; }
+.fuel-details > span { white-space:nowrap; }
 .condition-details { padding-top:2px; border-top:1px solid #39434a; }
 .condition-reading { display:inline-flex; align-items:center; gap:2px; }
 .condition-reading svg { width:10px; height:11px; fill:none; stroke:currentColor; stroke-width:1.3; }
