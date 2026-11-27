@@ -18,7 +18,7 @@ export function engineMix(sample: EngineSample): EngineMix {
   const rpm = clamp(Number.isFinite(sample.rpm) ? sample.rpm : 850, 700, 6600);
   const speed = clamp(Number.isFinite(sample.speed) ? sample.speed / 190 : 0, 0, 1);
   const load = unit(sample.throttle);
-  return { frequency: rpm / 30, engine: .10 + .12 * load + .035 * (rpm / 6600), cutoff: 250 + rpm * .17 + load * 450,
+  return { frequency: rpm / 30, engine: sample.rpm === 0 ? 0 : .10 + .12 * load + .035 * (rpm / 6600), cutoff: 250 + rpm * .17 + load * 450,
     wind: .18 * speed ** 1.7, road: (.10 + (sample.offroad ? .13 : 0)) * Math.sqrt(speed), roadCutoff: sample.offroad ? 420 : 950 };
 }
 export interface Listener { x: number; z: number; vx: number; vz: number; rightX: number; rightZ: number }

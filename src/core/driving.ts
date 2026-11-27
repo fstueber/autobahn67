@@ -1,3 +1,7 @@
+import type { ConditionTelemetry } from './condition.ts';
+import type { OperationTelemetry } from './operation.ts';
+import type { FuelTelemetry } from './fuel.ts';
+
 /** Simulation units: metres, seconds, radians, metres per second. */
 export const STEP = 1 / 60;
 export const MAX_SPEED = 190 / 3.6;
@@ -11,7 +15,7 @@ export const WHEELBASE = 2.64;
 export const WHEEL_RADIUS = 0.33;
 export const MAX_LATERAL_ACCELERATION = 4.8;
 export interface Controls { steer: number; throttle: number; brake: number }
-export interface Telemetry { speed: number; rpm: number; gear: number; distance: number; steer: number; offroad: boolean }
+export interface Telemetry { speed: number; rpm: number; gear: number; distance: number; steer: number; offroad: boolean; fuel: FuelTelemetry; operation: OperationTelemetry; condition: ConditionTelemetry }
 export const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
 
 // Long wavelengths keep the motorway curvature compatible with high-speed steering.

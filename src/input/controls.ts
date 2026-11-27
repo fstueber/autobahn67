@@ -58,13 +58,17 @@ export class DrivingInput {
     window.addEventListener('pointerup', release);
     window.addEventListener('pointercancel', release);
   }
+  /** Raw accelerator state, including when the service brake takes priority. */
+  get acceleratorPressed(): boolean {
+    return this.enabled && (this.gas.size > 0 || this.keys.has('ArrowUp') || this.keys.has('KeyW'));
+  }
   read(): Controls {
     if (!this.enabled) return { steer: 0, throttle: 0, brake: 0 };
     const left = this.keys.has('ArrowLeft') || this.keys.has('KeyA');
     const right = this.keys.has('ArrowRight') || this.keys.has('KeyD');
     const brake = Number(this.brakes.size > 0 || this.keys.has('ArrowDown') || this.keys.has('KeyS') || this.keys.has('Space'));
     return { steer: this.steeringPointer !== null ? this.steering : left || right ? Number(right) - Number(left) : this.tilt.read(this.sensitivity),
-      throttle: brake ? 0 : Number(this.gas.size > 0 || this.keys.has('ArrowUp') || this.keys.has('KeyW')), brake };
+      throttle: brake ? 0 : Number(this.acceleratorPressed), brake };
   }
   clear(): void {
     this.keys.clear(); this.gas.clear(); this.brakes.clear(); this.steeringPointer = null; this.steering = 0;

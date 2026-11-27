@@ -1,6 +1,10 @@
 /** Fullscreen is optional: browsers (especially iPhone Safari) can decline it. */
 export class FullscreenControl {
-  constructor(private root: HTMLElement, private button: HTMLButtonElement, private status: HTMLElement) {
+  private readonly root: HTMLElement;
+  private readonly button: HTMLButtonElement;
+  private readonly status: HTMLElement;
+  constructor(root: HTMLElement, button: HTMLButtonElement, status: HTMLElement) {
+    this.root = root; this.button = button; this.status = status;
     button.addEventListener('click', () => { void this.toggle(); });
     document.addEventListener('fullscreenchange', () => this.update());
     this.update();

@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { LANE_WIDTH, OPPOSITE_CENTER, ROAD_HALF, roadCenter, roadSlope } from '../core/driving.ts';
 
 import { CHUNK_LENGTH as LENGTH, DELINEATOR_SPACING, gridPositions, roadsideSign, seededRandom } from '../core/scenery.ts';
+import { GUARDRAIL_OFFSETS, GUARDRAIL_BOTTOM, GUARDRAIL_TOP, ROAD_SAMPLE as SAMPLE, roadX } from '../core/guardrails.ts';
 import { signTexture, surfaceTexture } from '../rendering/environment.ts';
-const SAMPLE = 4;
 const grass = new THREE.MeshLambertMaterial({ color: 0xffffff });
 const verge = new THREE.MeshLambertMaterial({ color: 0x7c8b68 });
 const asphalt = new THREE.MeshLambertMaterial({ color: 0xb4b4b4 });
@@ -37,17 +37,17 @@ class Strip {
   private positions: number[] = [];
   private indices: number[] = [];
   private uvs: number[] = [];
-  constructor(private start: number) {}
+  private readonly start: number;
+  constructor(start: number) { this.start = start; }
   add(from: number, to: number, left: number, right: number, y: number, yRight = y): void {
     const steps = Math.max(1, Math.ceil((to - from) / SAMPLE));
     const base = this.positions.length / 3;
     for (let i = 0; i <= steps; i++) {
       const s = from + (to - from) * i / steps;
-      const scale = Math.hypot(1, roadSlope(s));
-      const x = roadCenter(s);
-      this.positions.push(x + left * scale, y, this.start - s, x + right * scale, yRight, this.start - s);
+      const xLeft = roadX(s, left), xRight = roadX(s, right);
+      this.positions.push(xLeft, y, this.start - s, xRight, yRight, this.start - s);
       // Global UVs remain aligned across chunk boundaries and origin shifts.
-      this.uvs.push((x + left * scale) / 4, s / 4, (x + right * scale) / 4, s / 4);
+      this.uvs.push(xLeft / 4, s / 4, xRight / 4, s / 4);
       if (i > 0) { const a = base + 2 * (i - 1); this.indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     }
   }
@@ -70,7 +70,9 @@ function instance(mesh: THREE.InstancedMesh, index: number, x: number, y: number
 export class Highway {
   private readonly chunks = new Map<number, THREE.Group>();
   private readonly signs: Record<'direction' | 'motorway', THREE.MeshBasicMaterial>;
-  constructor(private scene: THREE.Scene) {
+  private readonly scene: THREE.Scene;
+  constructor(scene: THREE.Scene) {
+    this.scene = scene;
     grass.map = surfaceTexture('grass');
     asphalt.map = shoulder.map = surfaceTexture('asphalt');
     this.signs = {
@@ -97,7 +99,6 @@ export class Highway {
   private create(index: number): THREE.Group {
     const group = new THREE.Group();
     const start = index * LENGTH, end = start + LENGTH;
-    const median = -ROAD_HALF - 2;
     const otherCenter = OPPOSITE_CENTER;
     const strip = (mat: THREE.Material, l: number, r: number, y: number) => {
       const s = new Strip(start); s.add(start, end, l, r, y); group.add(s.mesh(mat));
@@ -117,16 +118,17 @@ export class Highway {
     }
     group.add(markings.mesh(white));
     const rails = new Strip(start);
-    for (const x of [median, ROAD_HALF + 3.5, otherCenter - ROAD_HALF - 3.5]) {
-      rails.add(start, end, x, x + 0.015, 0.51, 0.79);
-      rails.add(start, end, x - 0.04, x + 0.04, 0.79);
+    for (const x of GUARDRAIL_OFFSETS) {
+      rails.add(start, end, x, x + 0.015, GUARDRAIL_BOTTOM, GUARDRAIL_TOP);
+      rails.add(start, end, x - 0.04, x + 0.04, GUARDRAIL_TOP);
     }
     group.add(rails.mesh(rail));
-    const posts = new THREE.InstancedMesh(postGeometry, postMaterial, 3 * 40);
-    for (let i = 0; i < 40; i++) for (let j = 0; j < 3; j++) {
-      const s = start + i * 4;
-      const offset = [median, ROAD_HALF + 3.5, otherCenter - ROAD_HALF - 3.5][j];
-      instance(posts, i * 3 + j, roadCenter(s) + offset * Math.hypot(1, roadSlope(s)), 0.4, start - s, 1, 1, 1);
+    const samples = LENGTH / SAMPLE;
+    const posts = new THREE.InstancedMesh(postGeometry, postMaterial, GUARDRAIL_OFFSETS.length * samples);
+    for (let i = 0; i < samples; i++) for (let j = 0; j < GUARDRAIL_OFFSETS.length; j++) {
+      const s = start + i * SAMPLE;
+      const offset = GUARDRAIL_OFFSETS[j];
+      instance(posts, i * GUARDRAIL_OFFSETS.length + j, roadX(s, offset), 0.4, start - s, 1, 1, 1);
     }
     group.add(posts);
     // Delineator posts follow a global 50 m grid, not the chunk boundaries.

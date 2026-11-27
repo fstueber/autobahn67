@@ -2,6 +2,7 @@ import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Car, initializePhysics } from '../../src/physics/car.ts';
 import { MAX_SPEED, roadCenter, roadOffset, roadSlope, STEP } from '../../src/core/driving.ts';
+import { GUARDRAIL_OFFSETS, GUARDRAIL_MAX_COLLIDERS, roadX } from '../../src/core/guardrails.ts';
 import { Traffic, VEHICLE_LENGTH } from '../../src/traffic/traffic.ts';
 import type { Controls } from '../../src/core/driving.ts';
 
@@ -115,4 +116,151 @@ test('traffic collider origin shift does not create a spurious collision', () =>
   assert.equal(car.contactIds.length,0);
   assert.equal(car.trafficColliderCount,1);
   assert.ok(car.telemetry.speed < 80);
+}));
+
+test('fuel burns with engine running and recovery preserves tank and range', () => withCar(car => {
+  const initial = car.telemetry.fuel.litres;
+  advance(car, 4, gas);
+  assert.ok(car.telemetry.fuel.litres < initial);
+  const before = car.telemetry.fuel;
+  car.reset();
+  assert.equal(car.telemetry.fuel.litres, before.litres);
+  assert.equal(car.telemetry.fuel.rangeKm, before.rangeKm);
+  assert.equal(car.requestRoadsideAssistance(), false);
+}));
+
+test('empty car cannot accelerate but can brake; stopped assistance restores drive', () => {
+  const car = new Car(0);
+  try {
+    advance(car, 3, gas); assert.ok(car.telemetry.speed < 1); assert.equal(car.telemetry.rpm, 0);
+    car.body.setLinvel({ x: 0, y: 0, z: -10 }, true);
+    assert.equal(car.requestRoadsideAssistance(), false);
+    advance(car, 3, brake); assert.ok(car.telemetry.speed < 1);
+    assert.equal(car.requestRoadsideAssistance(), true); assert.equal(car.telemetry.fuel.litres, 5);
+    assert.equal(car.requestRoadsideAssistance(), false); assert.equal(car.telemetry.rpm, 850);
+    advance(car, 3, gas); assert.ok(car.telemetry.speed > 10);
+  } finally { car.dispose(); }
+});
+
+test('a near-empty moving vehicle loses drive without an abrupt teleport', () => {
+  const car = new Car(.00001);
+  try {
+    car.body.setLinvel({ x: 0, y: 0, z: -20 }, true);
+    // The imposed speed triggers an automatic upshift. During its torque cut,
+    // fuel flow may be zero, so exhaustion need not occur on the first tick.
+    for (let i = 0; i < Math.ceil(1 / STEP) && !car.telemetry.fuel.empty; i++) {
+      const previous = car.progress;
+      car.step(gas);
+      const displacement = car.progress - previous;
+      assert.ok(displacement > 0 && displacement < 1, `unexpected movement: ${displacement} m`);
+    }
+    assert.equal(car.telemetry.fuel.empty, true, 'expected fuel exhaustion within one second');
+    assert.equal(car.telemetry.fuel.litres, 0);
+    assert.equal(car.telemetry.rpm, 0);
+    assert.equal(car.telemetry.operation.running, false);
+    const speedAtExhaustion = car.telemetry.speed;
+    assert.ok(speedAtExhaustion > 50, 'fuel exhaustion must not stop the car abruptly');
+    // With the accelerator still held, the car must coast rather than regain drive.
+    for (let i = 0; i < Math.round(1 / STEP); i++) {
+      const previous = car.progress;
+      car.step(gas);
+      const displacement = car.progress - previous;
+      assert.ok(displacement > 0 && displacement < 1, `unexpected coasting movement: ${displacement} m`);
+    }
+    assert.ok(car.telemetry.speed < speedAtExhaustion);
+    assert.equal(car.telemetry.fuel.empty, true);
+    assert.equal(car.telemetry.rpm, 0);
+  } finally { car.dispose(); }
+});
+
+test('reverse moves backwards and is capped at 25 km/h, directional shift is interlocked', () => withCar(car => {
+  assert.equal(car.selectGear('R', 1), 'accelerator');
+  assert.equal(car.selectGear('R', 0), 'ok');
+  const start = car.progress;
+  advance(car, 4, gas);
+  assert.ok(car.progress < start - 2);
+  assert.ok(car.telemetry.speed > 3 && car.telemetry.speed <= 25.001);
+  assert.equal(car.selectGear('D', 0), 'moving');
+  advance(car, 3, brake);
+  assert.equal(car.selectGear('D', 0), 'ok');
+  assert.equal(car.telemetry.operation.selector, 'D');
+}));
+
+test('neutral and park cannot drive, ignition off saves fuel, and restarting restores drive', () => withCar(car => {
+  assert.equal(car.selectGear('N', 0), 'ok');
+  advance(car, 2, gas); assert.ok(car.telemetry.speed < 1); assert.ok(car.telemetry.rpm > 3000);
+  assert.equal(car.selectGear('P', 0), 'ok');
+  assert.equal(car.toggleIgnition(1), 'ok');
+  const fuel = car.telemetry.fuel.litres;
+  advance(car, 3, gas); assert.equal(car.telemetry.fuel.litres, fuel); assert.equal(car.telemetry.rpm, 0);
+  car.reset(); assert.equal(car.telemetry.operation.running, false); assert.equal(car.telemetry.operation.selector, 'P');
+  assert.equal(car.toggleIgnition(1), 'ok'); assert.equal(car.selectGear('D', 0), 'ok');
+  advance(car, 3, gas); assert.ok(car.telemetry.speed > 10);
+}));
+
+test('parking brake holds even in drive and remains engaged after recovery', () => withCar(car => {
+  assert.equal(car.toggleParkingBrake(0), 'ok');
+  advance(car, 3, gas); assert.ok(car.telemetry.speed < 1);
+  car.reset(); assert.equal(car.telemetry.operation.parkingBrake, true);
+  assert.equal(car.toggleParkingBrake(0), 'brake'); assert.equal(car.toggleParkingBrake(1), 'ok');
+  advance(car, 3, gas); assert.ok(car.telemetry.speed > 10);
+}));
+
+// Test actual rigid-body contacts independently of steering calibration. The
+// car is placed inside each rail and given a velocity directed through it.
+test('solid guardrails stop high-speed impacts on all three barriers, including chunk seams', () => {
+  for (const [rail, side] of [[GUARDRAIL_OFFSETS[0], -1], [GUARDRAIL_OFFSETS[1], 1], [GUARDRAIL_OFFSETS[2], -1]] as const) {
+    for (const s of [0, 160, 2049, -160]) withCar(car => {
+      const x = roadX(s, rail - side * 4);
+      car.body.setTranslation({ x, y: .65, z: -s }, true);
+      const heading = -side * Math.PI / 2;
+      car.body.setRotation({ x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) }, true);
+      car.body.setLinvel({ x: side * MAX_SPEED, y: 0, z: 0 }, true);
+      let hit = false;
+      for (let i = 0; i < 30; i++) {
+        car.step(neutral);
+        hit ||= car.guardrailContact || car.collisionTime > 0;
+        const p = car.body.translation();
+        assert.ok(side * (p.x - roadX(car.progress, rail)) < .05, `crossed rail ${rail} at ${s}`);
+        assert.equal(car.contactIds.length, 0, 'guardrail must not be reported as a traffic vehicle');
+        assert.equal(car.recoveryCount, 0, 'collision must not teleport the player');
+      }
+      assert.ok(hit, `no guardrail contact at ${s}, rail ${rail}`);
+      assert.equal(car.guardrailColliderCount, GUARDRAIL_MAX_COLLIDERS);
+    });
+  }
+});
+
+test('guardrail streaming remains bounded after long travel, reversal and recovery', () => withCar(car => {
+  for (const s of [2049, 10000, -10000, 0]) {
+    car.body.setTranslation({ x: roadX(s, 0), y: .65, z: car.worldOrigin - s }, true);
+    car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    car.step(neutral); car.step(neutral);
+    assert.equal(car.guardrailColliderCount, GUARDRAIL_MAX_COLLIDERS);
+    assert.equal(car.guardrailContact, false);
+    car.reset();
+    assert.equal(car.guardrailColliderCount, GUARDRAIL_MAX_COLLIDERS);
+  }
+}));
+
+
+test('guardrail impact damages condition; road recovery preserves damage and fuel', () => withCar(car => {
+  const rail = GUARDRAIL_OFFSETS[1];
+  car.body.setTranslation({ x: roadX(0, rail - 4), y: .65, z: 0 }, true);
+  car.body.setRotation({ x: 0, y: -Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }, true);
+  car.body.setLinvel({ x: MAX_SPEED, y: 0, z: 0 }, true);
+  for (let i = 0; i < 30 && car.telemetry.condition.health === 100; i++) car.step(neutral);
+  assert.ok(car.telemetry.condition.health < 100, 'expected a damaging contact');
+  const condition = car.telemetry.condition, fuel = car.telemetry.fuel.litres;
+  car.body.setLinvel({ x: 0, y: 0, z: -5 }, true);
+  assert.equal(car.requestEmergencyRepair(), false, 'cannot repair while moving');
+  car.reset();
+  assert.deepEqual(car.telemetry.condition, condition);
+  assert.equal(car.telemetry.fuel.litres, fuel);
+  if (condition.repairAvailable) {
+    assert.equal(car.requestEmergencyRepair(), true);
+    assert.ok(car.telemetry.condition.health >= 75);
+    assert.equal(car.telemetry.fuel.litres, fuel);
+    assert.equal(car.requestEmergencyRepair(), false);
+  }
 }));

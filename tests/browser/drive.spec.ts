@@ -200,3 +200,260 @@ test('all mirror views initialize, switch off, and restore persisted quality', a
   await expect(page.locator('.mirror-ready')).toHaveCount(3);
   expect(errors).toEqual([]);
 });
+
+test('fuel and condition instruments fit compact screens, including portrait', async ({ page }) => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
+  await page.setContent(html.replace('<link rel="stylesheet" href="/src/styles.css" />', `<style>${css}</style>`)
+    .replace('<script type="module" src="/src/main.ts"></script>', ''));
+  await page.locator('#overlay').evaluate(el => { (el as HTMLElement).hidden = true; });
+  for (const [width, height] of [[874,402],[667,375],[568,320],[390,844],[320,568],[1280,720]]) {
+    await page.setViewportSize({ width, height });
+    const issues = await page.evaluate(() => {
+      const panel = document.querySelector('.fuel-console')!.getBoundingClientRect();
+      const overlap = (a: DOMRect, b: DOMRect) => Math.min(a.right,b.right)>Math.max(a.left,b.left) && Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top);
+      const issues: string[] = [];
+      if (panel.left<0 || panel.top<0 || panel.right>innerWidth || panel.bottom>innerHeight) issues.push('fuel panel outside viewport');
+      for (const id of ['#wheel','#gas','#brake','.instrument-cluster','.mirror-glass','.vehicle-controls']) {
+        for (const el of document.querySelectorAll(id)) if (overlap(panel,el.getBoundingClientRect())) issues.push(`fuel overlaps ${id}`);
+      }
+      for (const el of document.querySelectorAll('.fuel-heading,.fuel-details,.condition-details')) if (el.scrollWidth>el.clientWidth+1) issues.push('fuel text clipped');
+      return issues;
+    });
+    expect(issues, `${width}x${height}`).toEqual([]);
+  }
+});
+
+test('fuel consumption is paused with simulation and recovery does not refuel', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#start')).toHaveText(/Start driving/);
+  const gauge = page.getByRole('meter', { name: 'Fuel remaining' });
+  const litres = async () => Number(await gauge.getAttribute('aria-valuenow'));
+  expect(await litres()).toBe(12);
+  await page.locator('#start').click();
+  await expect.poll(litres).toBeLessThan(12);
+  await page.locator('#pause').click();
+  const stopped = await litres();
+  await page.waitForTimeout(400);
+  expect(await litres()).toBe(stopped);
+  await page.locator('#start').click();
+  await page.locator('#reset').click();
+  expect(await litres()).toBeLessThanOrEqual(stopped);
+  await expect(page.locator('#fuel-range')).not.toHaveText('0');
+  await expect(page.locator('#assistance')).toBeHidden();
+});
+
+test('vehicle operation controls fit all cockpit layouts', async ({ page }) => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
+  await page.setContent(html.replace('<link rel="stylesheet" href="/src/styles.css" />', `<style>${css}</style>`)
+    .replace('<script type="module" src="/src/main.ts"></script>', ''));
+  await page.locator('#overlay').evaluate(el => { (el as HTMLElement).hidden = true; });
+  for (const [width, height] of [[874,402],[667,375],[568,320],[390,844],[320,568],[1280,720]]) {
+    await page.setViewportSize({ width, height });
+    const issues = await page.evaluate(() => {
+      const panel = document.querySelector('.operation-panel')!.getBoundingClientRect();
+      const overlap = (a: DOMRect, b: DOMRect) => Math.min(a.right,b.right)>Math.max(a.left,b.left) && Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top);
+      const issues: string[] = [];
+      for (const button of document.querySelectorAll('.operation-panel button')) {
+        const r = button.getBoundingClientRect();
+        if (r.width<44 || r.height<44 || r.left<0 || r.right>innerWidth || r.top<0 || r.bottom>innerHeight) issues.push(`invalid target ${button.id}`);
+      }
+      for (const el of document.querySelectorAll('#wheel,#gas,#brake,.instrument-cluster,.mirror-glass,.fuel-console,.trip,.brand,#reset,#pause')) {
+        if (overlap(panel,el.getBoundingClientRect())) issues.push(`operation panel overlaps ${el.id || el.className}`);
+      }
+      return issues;
+    });
+    expect(issues, `${width}x${height}`).toEqual([]);
+  }
+});
+
+test('selector and ignition interlocks work with keyboard brake and secondary touch', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#start')).toHaveText(/Start driving/);
+  await page.locator('#start').click();
+  for (const [id, gear] of [['n', 'N'], ['p', 'P'], ['r', 'R'], ['d', 'D1']]) {
+    await page.locator(`#select-${id}`).click();
+    await expect(page.locator(`#select-${id}`)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#gear')).toHaveText(gear);
+  }
+  // Letter shortcuts also work, without requiring a separate brake key.
+  await page.keyboard.press('KeyN');
+  await expect(page.locator('#gear')).toHaveText('N');
+  // With the engine decoupled, holding the accelerator must block a shift.
+  await page.keyboard.down('KeyW');
+  try {
+    await page.locator('#select-r').click();
+    await expect(page.locator('#warning')).toHaveText('Release the accelerator first');
+    await expect(page.locator('#gear')).toHaveText('N');
+  } finally { await page.keyboard.up('KeyW'); }
+  // A second thumb must work even when no native click is synthesized.
+  await page.locator('#brake').dispatchEvent('pointerdown', { pointerId: 21, pointerType: 'touch', isPrimary: true, button: 0 });
+  try {
+    const reverse = page.locator('#select-r');
+    const r = (await reverse.boundingBox())!;
+    const event = { pointerId: 22, pointerType: 'touch', isPrimary: false, button: 0, clientX: r.x+r.width/2, clientY: r.y+r.height/2 };
+    await reverse.dispatchEvent('pointerdown', event);
+    await reverse.dispatchEvent('pointerup', event);
+    await expect(reverse).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#gear')).toHaveText('R');
+  } finally { await page.locator('#brake').dispatchEvent('pointerup', { pointerId: 21, pointerType: 'touch' }); }
+  await page.keyboard.down('KeyS');
+  try {
+    await page.keyboard.press('Digit1');
+    await expect(page.locator('#gear')).toHaveText('P');
+    await page.keyboard.press('KeyI');
+    await expect(page.locator('#ignition')).toHaveText('START');
+    await expect(page.locator('#rpm')).toHaveText('0.0');
+    await page.keyboard.press('KeyI');
+    await expect(page.locator('#ignition')).toHaveText('STOP');
+    await page.keyboard.press('Digit4');
+    await expect(page.locator('#gear')).toHaveText('D1');
+  } finally { await page.keyboard.up('KeyS'); }
+});
+
+test('three control banks fit all cockpit layouts', async ({ page }) => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
+  await page.setContent(html.replace('<link rel="stylesheet" href="/src/styles.css" />', `<style>${css}</style>`)
+    .replace('<script type="module" src="/src/main.ts"></script>', ''));
+  for (const [width,height] of [[874,402],[667,375],[568,320],[390,844],[320,568],[1280,720]]) {
+    await page.setViewportSize({width,height});
+    for (const bank of [0,1,2]) {
+      const issues = await page.evaluate(bank => {
+        document.getElementById('overlay')!.hidden = true;
+        ['.operation-panel','.equipment-panel','.cruise-panel'].forEach((selector,i) => { document.querySelector<HTMLElement>(selector)!.hidden = i !== bank; });
+        const panel = document.querySelector('.vehicle-controls')!.getBoundingClientRect();
+        const overlaps = (r: DOMRect) => Math.min(r.right,panel.right)>Math.max(r.left,panel.left) && Math.min(r.bottom,panel.bottom)>Math.max(r.top,panel.top);
+        const issues: string[] = [];
+        for (const el of document.querySelectorAll('.vehicle-controls button')) {
+          if (!el.getClientRects().length) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width<44 || r.height<44 || r.left<0 || r.right>innerWidth || r.top<0 || r.bottom>innerHeight) issues.push(`invalid target ${el.id}`);
+        }
+        for (const el of document.querySelectorAll('#wheel,#gas,#brake,.instrument-cluster,.mirror-glass,.fuel-console,.trip,.brand,#reset,#pause,.orientation-hint')) {
+          if (el.getClientRects().length && overlaps(el.getBoundingClientRect())) issues.push(`overlap ${el.id || el.className}`);
+        }
+        return issues;
+      }, bank);
+      expect(issues, `${width}x${height}, bank=${bank}`).toEqual([]);
+    }
+  }
+});
+
+test('equipment buttons and keyboard update independent dashboard state', async ({ page }) => {
+  await page.goto('/'); await expect(page.locator('#start')).toHaveText(/Start driving/);
+  await page.locator('#start').click(); await page.locator('#equipment-panel-tab').click();
+  await expect(page.locator('#select-d')).toBeHidden();
+  await page.locator('#signal-left').click(); await expect(page.locator('#signal-left')).toHaveAttribute('aria-pressed','true');
+  await page.keyboard.press('KeyX'); await expect(page.locator('#hazard')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#signal-left')).toHaveAttribute('aria-pressed','false');
+  await page.keyboard.press('KeyL'); await page.locator('#high-beam').click();
+  await expect(page.locator('#equipment-status')).toHaveAttribute('aria-label','Indicators: hazard; headlights: high');
+  await expect(page.locator('#beam-lamp')).toHaveClass(/high/);
+  await page.locator('#horn').click(); await page.locator('#drive-panel-tab').click();
+  await expect(page.locator('#select-d')).toBeVisible();
+  await expect(page.locator('#equipment-status')).toHaveAttribute('aria-label','Indicators: hazard; headlights: high');
+  await page.locator('#reset').click(); await expect(page.locator('#equipment-status')).toHaveAttribute('aria-label','Indicators: hazard; headlights: high');
+});
+
+
+test('speed limiter is selectable at rest and pause cancels assistance', async ({ page }) => {
+  await page.goto('/'); await expect(page.locator('#start')).toHaveText(/Start driving/);
+  await page.locator('#start').click(); await page.locator('#cruise-panel-tab').click();
+  await expect(page.locator('#select-d')).toBeHidden();
+  await page.locator('#cruise-set').click(); // conventional cruise requires motion
+  await expect(page.locator('#cruise-set')).toHaveAttribute('aria-pressed','false');
+  await page.locator('#cruise-mode').click(); await page.locator('#cruise-mode').click();
+  await page.locator('#cruise-set').click();
+  await expect(page.locator('#cruise-status')).toHaveText('LIM 30');
+  await expect(page.locator('#cruise-set')).toHaveAttribute('aria-pressed','true');
+  await page.keyboard.press('Equal'); await expect(page.locator('#cruise-status')).toHaveText('LIM 35');
+  await page.locator('#pause').click(); await page.locator('#start').click();
+  await expect(page.locator('#cruise-set')).toHaveAttribute('aria-pressed','false');
+  await page.locator('#cruise-resume').click();
+  await expect(page.locator('#cruise-set')).toHaveAttribute('aria-pressed','true');
+  await page.locator('#reset').click();
+  await expect(page.locator('#cruise-set')).toHaveAttribute('aria-pressed','false');
+});
+
+
+test('vehicle condition is visible and healthy cars cannot request emergency repairs', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#start')).toHaveText(/Start driving/);
+  await page.locator('#start').click();
+  await expect(page.locator('#condition-health')).toHaveText('100%');
+  await expect(page.locator('#condition-lamp')).toHaveText('OK');
+  await page.locator('#pause').click();
+  await expect(page.locator('#repair')).toBeHidden();
+  const temperature = await page.locator('#condition-temperature').textContent();
+  await page.waitForTimeout(250);
+  await expect(page.locator('#condition-temperature')).toHaveText(temperature!);
+});
+
+test('folded cockpit keeps quick controls available and in sync with equipment and assistance', async ({ page }) => {
+  await page.goto('/'); await expect(page.locator('#start')).toHaveText(/Start driving/);
+  await page.locator('#start').click();
+  await page.locator('#drive-panel-tab').click();
+  await expect(page.locator('#drive-panel-tab')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#drive-bank')).toBeHidden();
+  await page.locator('#quick-left').click();
+  await expect(page.locator('#quick-left')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#equipment-panel-tab').click();
+  await expect(page.locator('#signal-left')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#signal-right').click();
+  await expect(page.locator('#quick-right')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#quick-left')).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('#quick-horn').click();
+  await page.locator('#cruise-panel-tab').click();
+  await page.locator('#cruise-mode').click(); await page.locator('#cruise-mode').click();
+  await page.locator('#cruise-set').click();
+  await expect(page.locator('#cruise-set')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#cruise-panel-tab').click();
+  await page.locator('#quick-cruise-cancel').click();
+  await expect(page.locator('#cruise-status')).not.toHaveClass(/active/);
+  await page.locator('#cruise-panel-tab').click();
+  await expect(page.locator('#cruise-set')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('all four cockpit layouts keep quick controls and instruments unobstructed', async ({ page }) => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../../src/styles.css', import.meta.url), 'utf8');
+  await page.setContent(html.replace('<link rel="stylesheet" href="/src/styles.css" />', `<style>${css}</style>`)
+    .replace('<script type="module" src="/src/main.ts"></script>', ''));
+  for (const [width, height] of [[874,402],[667,375],[568,320],[390,844],[320,568],[1280,720]]) {
+    await page.setViewportSize({width,height});
+    for (const bank of ['drive','equipment','cruise','closed']) {
+      const issues = await page.evaluate(bank => {
+        document.getElementById('overlay')!.hidden = true;
+        const console = document.querySelector<HTMLElement>('.vehicle-controls')!;
+        console.dataset.bank = bank;
+        for (const name of ['drive','equipment','cruise']) {
+          document.getElementById(`${name}-bank`)!.hidden = name !== bank;
+          document.getElementById(`${name}-panel-tab`)!.setAttribute('aria-expanded', String(name === bank));
+        }
+        const visible = (el: Element) => el.getClientRects().length > 0;
+        const issues: string[] = [];
+        for (const el of document.querySelectorAll('.vehicle-controls button,.stalk-controls button,#wheel,#gas,#brake,#reset,#pause')) {
+          if (!visible(el)) continue;
+          const r = el.getBoundingClientRect();
+          const visibleHeight = Math.min(r.bottom,innerHeight) - Math.max(r.top,0);
+          const hit = document.elementFromPoint(r.x+r.width/2, Math.max(r.top,0)+visibleHeight/2);
+          if (r.width<44 || visibleHeight<44 || r.left<0 || r.right>innerWidth || !hit?.closest(`#${el.id}`)) issues.push(`invalid target ${el.id}`);
+        }
+        const groups = [...document.querySelectorAll('.vehicle-controls,.stalk-controls,.fuel-console,.instrument-cluster,#wheel,#gas,#brake,.mirror-glass,.brand,.trip,#reset,#pause,.orientation-hint')].filter(visible);
+        for (let i=0;i<groups.length;i++) for (let j=i+1;j<groups.length;j++) {
+          const a=groups[i].getBoundingClientRect(), b=groups[j].getBoundingClientRect();
+          if (Math.min(a.right,b.right)>Math.max(a.left,b.left)+.1 && Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+.1) issues.push(`overlap ${groups[i].id || groups[i].className} / ${groups[j].id || groups[j].className}`);
+        }
+        for (const el of document.querySelectorAll('.fuel-heading,.fuel-details,.condition-details')) if (el.scrollWidth>el.clientWidth+1) issues.push(`clipped ${el.className}`);
+        return issues;
+      },bank);
+      expect(issues, `${width}x${height} ${bank}`).toEqual([]);
+    }
+  }
+});

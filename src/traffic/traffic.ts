@@ -1,3 +1,4 @@
+import type { Signal } from '../core/equipment.ts';
 import { LANE_WIDTH, OPPOSITE_CENTER, roadCenter, roadSlope, STEP } from '../core/driving.ts';
 import { seededRandom } from '../core/scenery.ts';
 import { advanceDriver, driverAcceleration } from './driver.ts';
@@ -43,6 +44,7 @@ export interface TrafficPlayer {
   readonly offset: number;
   /** Signed derivative of progress, positive along the player's normal carriageway. */
   readonly speed: number;
+  readonly signal?: Signal;
 }
 interface Lane {
   direction: Direction;
@@ -65,6 +67,15 @@ const finitePlayer = (player: TrafficPlayer) => Number.isFinite(player.progress)
 export const VEHICLE_WIDTH: Readonly<Record<VehicleKind, number>> = { sedan: 1.9, hatchback: 1.9, truck: 2.6 };
 export const laneOffset = (direction: Direction, lane: number) => (direction === 1 ? 0 : OPPOSITE_CENTER) + direction * (1 - lane) * LANE_WIDTH;
 export const occupiesLane = (v: TrafficVehicle, lane: number) => v.lane === lane || v.change?.target === lane;
+/** Predict the adjacent lane from the player's current lane and directional signal.
+ * Hazards, reverse and opposite-carriageway traffic do not reserve a lane. */
+export function playerSignalsTowardLane(player: TrafficPlayer, direction: Direction, lane: number): boolean {
+  if (direction !== 1 || player.speed < 0 || (player.signal !== 'left' && player.signal !== 'right')) return false;
+  const current = Math.round(1 - player.offset / LANE_WIDTH);
+  if (current < 0 || current > 2) return false;
+  const target = current + (player.signal === 'left' ? 1 : -1);
+  return target >= 0 && target <= 2 && lane === target;
+}
 const halfLength = (v: TrafficVehicle) => VEHICLE_LENGTH[v.kind] / 2;
 
 /** Stateful, fixed-step traffic. Six lane populations share a bounded global budget.
@@ -139,6 +150,11 @@ export class Traffic {
     return !!player && Math.abs(player.offset - laneOffset(car.direction, lane)) < (car.kind === 'truck' ? 2.5 : 2.15);
   }
 
+  /** A directional signal is a hint, not a physical obstacle or right of way.
+   * Avoid choosing a conflicting gap near the signalling player. */
+  private playerIntendsLane(car: TrafficVehicle, lane: number, player?: TrafficPlayer): boolean {
+    return !!player && playerSignalsTowardLane(player, car.direction, lane);
+  }
   private neighbors(car: TrafficVehicle, lane: number, cars: readonly TrafficVehicle[], player?: TrafficPlayer) {
     let ahead: Leader | undefined, behind: Follower | undefined, rearGap = Infinity, rearSpeed = 0;
     let rearCar: TrafficVehicle | undefined;
@@ -185,6 +201,7 @@ export class Traffic {
         let best = .12, target = car.lane;
         for (const candidate of [car.lane - 1, car.lane + 1]) {
           if (candidate < 0 || candidate > (car.kind === 'truck' ? 1 : 2)) continue;
+          if (this.playerIntendsLane(car, candidate, player) && player && Math.abs(car.progress - player.progress) < 60) continue;
           const n = this.neighbors(car, candidate, cars, player);
           const score = laneChangeScore(car.profile, car.speed, current, n.ahead, n.behind, n.rearGap, n.rearSpeed, candidate < car.lane);
           if (score > best) { best = score; target = candidate; }

@@ -1,0 +1,58 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { OPPOSITE_CENTER, ROAD_HALF } from '../src/core/driving.ts';
+import { CHUNK_LENGTH } from '../src/core/scenery.ts';
+import { GUARDRAIL_OFFSETS, GUARDRAIL_HEIGHT, GUARDRAIL_MAX_COLLIDERS, GUARDRAIL_OVERLAP, ROAD_SAMPLE, guardrailSegment, guardrailWindow, roadX } from '../src/core/guardrails.ts';
+
+const near = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
+
+test('three guardrails bound both carriageways and the median', () => {
+  const [median, right, left] = GUARDRAIL_OFFSETS;
+  assert.ok(median < -ROAD_HALF && median > OPPOSITE_CENTER + ROAD_HALF);
+  assert.ok(right > ROAD_HALF + 3);
+  assert.ok(left < OPPOSITE_CENTER - ROAD_HALF);
+  assert.equal(CHUNK_LENGTH % ROAD_SAMPLE, 0);
+});
+
+test('solid rail segments align with rendered curve samples and cover from ground to rail top', () => {
+  for (const index of [-513, -40, -1, 0, 39, 40, 333, 5000]) for (const offset of GUARDRAIL_OFFSETS) {
+    const origin = 2048;
+    const p = guardrailSegment(index, offset, origin);
+    const length = p.halfLength - GUARDRAIL_OVERLAP;
+    near(p.x + Math.sin(p.yaw) * length, roadX(index * ROAD_SAMPLE, offset));
+    near(p.x - Math.sin(p.yaw) * length, roadX((index + 1) * ROAD_SAMPLE, offset));
+    near(p.z + Math.cos(p.yaw) * length, origin - index * ROAD_SAMPLE);
+    near(p.z - Math.cos(p.yaw) * length, origin - (index + 1) * ROAD_SAMPLE);
+    near(p.y - p.halfHeight, 0);
+    near(p.y + p.halfHeight, GUARDRAIL_HEIGHT);
+  }
+});
+
+test('adjacent segments overlap through curves and chunk seams', () => {
+  for (let i = -1000; i < 1000; i++) for (const offset of GUARDRAIL_OFFSETS) {
+    const a = guardrailSegment(i, offset, 0), b = guardrailSegment(i + 1, offset, 0);
+    const x = roadX((i + 1) * ROAD_SAMPLE, offset), z = -(i + 1) * ROAD_SAMPLE;
+    // A small rectangle around the common endpoint is inside both solid cuboids.
+    for (const dx of [-.03, .03]) for (const dz of [-.03, .03]) for (const p of [a, b]) {
+      const px = x + dx - p.x, pz = z + dz - p.z;
+      assert.ok(Math.abs(Math.cos(p.yaw) * px - Math.sin(p.yaw) * pz) < p.halfWidth);
+      assert.ok(Math.abs(Math.sin(p.yaw) * px + Math.cos(p.yaw) * pz) < p.halfLength);
+    }
+  }
+});
+
+test('streaming stays bounded in either direction and includes the current segment', () => {
+  for (const progress of [-100000, -160.01, -.01, 0, 3.99, 4, 159.99, 160, 1e6]) {
+    const { first, last } = guardrailWindow(progress);
+    const current = Math.floor(progress / ROAD_SAMPLE);
+    assert.ok(first < current && last > current);
+    assert.equal((last - first + 1) * GUARDRAIL_OFFSETS.length, GUARDRAIL_MAX_COLLIDERS);
+  }
+});
+
+test('floating origin shifts only local Z, not the barrier alignment', () => {
+  for (const offset of GUARDRAIL_OFFSETS) {
+    const a = guardrailSegment(513, offset, 0), b = guardrailSegment(513, offset, 2048);
+    assert.deepEqual(b, { ...a, z: a.z + 2048 });
+  }
+});

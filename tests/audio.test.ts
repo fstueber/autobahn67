@@ -46,3 +46,8 @@ test('invalid samples cannot produce non-finite engine parameters or traffic nod
   assert.ok(Object.values(engineMix({ ...idle, rpm: NaN, throttle: Infinity, speed: NaN })).every(Number.isFinite));
   assert.equal(trafficSound(listener, { ...source(), x: NaN }), null);
 });
+
+test('empty tank silences engine but leaves rolling and wind sounds available', () => {
+  const mix = engineMix({ ...idle, rpm: 0, throttle: 1, speed: 90 });
+  assert.equal(mix.engine, 0); assert.ok(mix.road > 0 && mix.wind > 0);
+});

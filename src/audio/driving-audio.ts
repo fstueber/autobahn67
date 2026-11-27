@@ -23,6 +23,10 @@ export class DrivingAudio {
   private road!: Noise;
   private impact!: Noise;
   private shift!: Noise;
+  private starter!: Noise;
+  private relay!: Noise;
+  private hornGain!: GainNode;
+  private lastHorn = -Infinity;
   private voices: Voice[] = [];
   private active = false;
   private unavailable = false;
@@ -38,9 +42,9 @@ export class DrivingAudio {
   }
   /** A teleport or recovery is not a gear change or a new collision. */
   resetTransient(): void {
-    this.lastGear = null; this.lastImpact = -Infinity; this.lastUpdate = -Infinity;
+    this.lastGear = null; this.lastImpact = -Infinity; this.lastUpdate = -Infinity; this.lastHorn = -Infinity;
     const ctx = this.context; if (!ctx || this.unavailable) return;
-    for (const gain of [this.impact.gain, this.shift.gain, ...this.voices.map(v => v.gain)]) {
+    for (const gain of [this.impact.gain, this.shift.gain, this.starter.gain, this.relay.gain, this.hornGain, ...this.voices.map(v => v.gain)]) {
       gain.gain.cancelScheduledValues(ctx.currentTime); gain.gain.setValueAtTime(0, ctx.currentTime);
     }
     for (const voice of this.voices) voice.id = null;
@@ -71,6 +75,13 @@ export class DrivingAudio {
     this.road = this.noise(ctx, buffer, this.effectsBus, 'lowpass', 950, .41);
     this.impact = this.noise(ctx, buffer, this.effectsBus, 'lowpass', 650, .83);
     this.shift = this.noise(ctx, buffer, this.engineBus, 'bandpass', 340, 1.22);
+    this.starter = this.noise(ctx, buffer, this.engineBus, 'bandpass', 190, 1.61);
+    this.relay = this.noise(ctx, buffer, this.effectsBus, 'bandpass', 1800, .15);
+    this.hornGain = this.bus(ctx, this.effectsBus);
+    for (const frequency of [410, 490]) {
+      const tone = ctx.createOscillator(); tone.type = 'triangle'; tone.frequency.value = frequency;
+      tone.connect(this.bus(ctx, this.hornGain, .5)); tone.start();
+    }
     for (let i = 0; i < MAX_AUDIO_VOICES; i++) {
       const oscillator = ctx.createOscillator(); oscillator.type = 'triangle'; oscillator.frequency.value = 50;
       const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.Q.value = .5;
@@ -103,10 +114,10 @@ export class DrivingAudio {
   }
   /** Immediately mute before suspending, including when a resume promise is pending. */
   pause(): void {
-    this.active = false; this.lastGear = null; this.lastUpdate = -Infinity; this.lastImpact = -Infinity;
+    this.active = false; this.lastHorn = -Infinity; this.lastGear = null; this.lastUpdate = -Infinity; this.lastImpact = -Infinity;
     const ctx = this.context; if (!ctx || this.unavailable) return;
     const now = ctx.currentTime;
-    for (const gain of [this.gate, this.engineGain, this.wind.gain, this.road.gain, this.impact.gain, this.shift.gain, ...this.voices.map(v => v.gain)]) {
+    for (const gain of [this.gate, this.engineGain, this.wind.gain, this.road.gain, this.impact.gain, this.shift.gain, this.starter.gain, this.relay.gain, this.hornGain, ...this.voices.map(v => v.gain)]) {
       gain.gain.cancelScheduledValues(now); gain.gain.setValueAtTime(0, now);
     }
     for (const voice of this.voices) voice.id = null;
@@ -121,6 +132,24 @@ export class DrivingAudio {
     if (!this.active || this.settings.muted || !ctx || ctx.state !== 'running' || ctx.currentTime - this.lastImpact < .35) return;
     this.lastImpact = ctx.currentTime; this.burst(this.impact, .10 + .22 * Math.min(1, Math.max(0, speedKmh / 120)), .22, ctx.currentTime);
   }
+  /** Short synthesized starter motor cue, only for a successful ignition transition. */
+  ignitionStart(): void {
+    const ctx = this.context;
+    if (this.active && !this.settings.muted && ctx?.state === 'running') this.burst(this.starter, .14, .36, ctx.currentTime);
+  }
+  /** Short relay cue synchronized to the simulation's half-cycle. */
+  indicatorClick(): void {
+    const ctx = this.context;
+    if (this.active && !this.settings.muted && ctx?.state === 'running') this.burst(this.relay, .09, .045, ctx.currentTime);
+  }
+  /** A bounded two-tone horn pulse; no new sources are allocated per press. */
+  horn(): void {
+    const ctx = this.context;
+    if (!this.active || this.settings.muted || ctx?.state !== 'running' || ctx.currentTime - this.lastHorn < .35) return;
+    const now = ctx.currentTime, gain = this.hornGain.gain; this.lastHorn = now;
+    gain.cancelScheduledValues(now); gain.setValueAtTime(0, now); gain.linearRampToValueAtTime(.16, now + .025);
+    gain.setValueAtTime(.16, now + .23); gain.linearRampToValueAtTime(0, now + .32);
+  }
   update(sample: EngineSample, listener: Listener, sources: readonly SoundVehicle[]): void {
     const ctx = this.context;
     if (!this.active || this.settings.muted || !ctx || ctx.state !== 'running') return;
@@ -132,7 +161,7 @@ export class DrivingAudio {
     smooth(this.engine.frequency, mix.frequency, now); smooth(this.harmonic.frequency, mix.frequency * 2, now);
     smooth(this.engineGain.gain, mix.engine, now); smooth(this.engineFilter.frequency, mix.cutoff, now);
     smooth(this.wind.gain.gain, mix.wind, now); smooth(this.road.gain.gain, mix.road, now); smooth(this.road.filter.frequency, mix.roadCutoff, now);
-    if (this.lastGear !== null && this.lastGear !== sample.gear) this.burst(this.shift, .10, .12, now);
+    if (sample.rpm > 0 && this.lastGear !== null && this.lastGear > 0 && sample.gear > 0 && this.lastGear !== sample.gear) this.burst(this.shift, .10, .12, now);
     this.lastGear = sample.gear;
     const sounds = selectTrafficSounds(listener, sources), ids = new Set(sounds.map(s => s.id));
     for (const voice of this.voices) if (voice.id !== null && !ids.has(voice.id)) { voice.id = null; smooth(voice.gain.gain, 0, now); }

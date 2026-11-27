@@ -54,3 +54,32 @@ test('sound preferences persist independently of graphics preferences', async ({
   await expect(page.locator('#audio-engine')).toHaveValue('35');
   await page.locator('#start').click(); await expect(page.locator('#overlay')).toBeHidden();
 });
+
+test('horn and indicator click produce independent procedural effects', async ({ page }) => {
+  const paths = ['core/driving.ts', 'core/audio.ts', 'audio/driving-audio.ts'];
+  const modules = await Promise.all(paths.map(async path => {
+    const source = await readFile(new URL(`../../src/${path}`, import.meta.url), 'utf8');
+    return ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
+      .replace(/^import .*?;\s*$/gm, '').replace(/^export \{\};?\s*$/gm, '').replace(/\bexport /g, '');
+  }));
+  await page.setContent('<button id="activate">Activate</button><script>' + modules.join('\n') + `
+    window.audio = new DrivingAudio({...DEFAULT_AUDIO});
+    document.querySelector('#activate').onclick=()=>audio.start();
+    </script>`);
+  await page.click('#activate'); await expect.poll(() => page.evaluate('audio.state')).toBe('running');
+  await page.evaluate(`() => {
+    window.analyser=audio.context.createAnalyser(); audio.gate.connect(analyser);
+    window.rms=()=>{const d=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(d);return Math.sqrt(d.reduce((a,v)=>a+v*v,0)/d.length);};
+  }`);
+  // Sample in the browser rather than using the default polling interval, which could miss a short click.
+  const peak = (command: string) => page.evaluate<number,string>(command => new Promise(resolve => {
+    const w = window as unknown as { audio: { horn():void; indicatorClick():void }; rms():number };
+    if (command === 'horn') w.audio.horn(); else w.audio.indicatorClick();
+    let maximum = 0; const start = performance.now();
+    const timer = setInterval(() => { maximum = Math.max(maximum,w.rms()); if (performance.now()-start>450) { clearInterval(timer); resolve(maximum); } }, 10);
+  }), command);
+  expect(await peak('horn')).toBeGreaterThan(.001);
+  await page.waitForTimeout(100);
+  expect(await peak('relay')).toBeGreaterThan(.0001);
+  await page.evaluate('audio.pause()'); await expect.poll(() => page.evaluate('audio.state')).toBe('suspended');
+});
