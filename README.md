@@ -1,6 +1,6 @@
 # Autobahn Unlimited
 
-A mobile-first browser driving adventure. Version 0.4.3+cockpit.9, **Unified Cockpit**, builds on the Repair Workshops release, which adds two drive-in repair bays at every service area, inspection, incremental full repairs and engine cooling. Functional petrol pumps from 0.4.2 remain available. The first exit is at 800 m of global road progress, with subsequent junctions every 4.8 km. The previous vehicle condition, fuel, traffic, mirrors and sound systems remain intact. The solid roadside and median guardrails from the v0.3.1 hotfix are retained. The selector usability hotfix allows single-tap P/R/D selection at rest and N while coasting, with the accelerator released.
+A mobile-first browser driving adventure. Version 0.4.8, **Dynamic Weather**, adds automatic rainfall transitions, gradual road drying, weather-aware traffic and adaptive cruise. Select Clear, Rain or Automatic weather independently of the day/night cycle. The unified cockpit, windscreen wipers, wet-road effects, petrol pumps, repair workshops, traffic, mirrors and sound remain available. The first service exit is at 800 m, repeating every 4.8 km. See [Dynamic Weather](docs/dynamic-weather.md), [Day/Night Cycle](docs/day-night.md) and [Weather & Lighting](docs/weather.md).
 
 ## Start locally
 
@@ -38,6 +38,7 @@ npm run test:browser     # builds fresh dist and starts its own preview server
 | Hazard lights | Lights → triangle | X |
 | Low / high beam | Lights → LOW / HIGH | L / K |
 | Horn | Quick → horn, or Lights → HORN | H |
+| Wipers | Quick → WIP (cycle Off / INT / LOW / HIGH) | V |
 | Assistance mode | Cruise → CC / ACC / LIM | C |
 | Set / resume / cancel | Cruise → SET / RES / OFF; Quick → cancel | T / Y / U |
 | Adjust target speed | Cruise → + / − | + / − |
@@ -112,4 +113,4 @@ Vite uses `base: './'`, so the build supports a repository subpath as well as a 
 
 ## Validation status
 
-npm dependencies are unavailable in the authoring environment. All 152 dependency-free unit tests pass on Node.js 22.16.0. Static Chromium checks pass for six viewport sizes each for the workshop and pump menus. Native strip-only syntax checks pass for all 59 source/test TypeScript files, and strict checking of dependency-free modules passes. The production build, Rapier integration, Three.js rendering and integrated running-game browser tests remain unverified. Physical smartphone testing is still required. No package lock is included; run `npm install`, commit the generated `package-lock.json`, and switch CI and deployment to `npm ci` for reproducible installs.
+npm dependencies are unavailable in the authoring environment. All 165 dependency-free unit tests pass on Node.js 22.16.0. Earlier releases passed static Chromium cockpit checks. The new wet-road audio and core modules pass strict type checking. The production build, Rapier integration, Three.js rendering and integrated running-game browser tests remain unverified. Physical smartphone testing is still required. No package lock is included; run `npm install`, commit the generated `package-lock.json`, and switch CI and deployment to `npm ci` for reproducible installs.

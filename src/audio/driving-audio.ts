@@ -1,3 +1,4 @@
+import { wetAudioMix } from '../core/wet-road.ts';
 import { engineMix, MAX_AUDIO_VOICES, selectTrafficSounds } from '../core/audio.ts';
 import type { AudioSettings, EngineSample, Listener, SoundVehicle } from '../core/audio.ts';
 
@@ -21,6 +22,8 @@ export class DrivingAudio {
   private engineGain!: GainNode;
   private wind!: Noise;
   private road!: Noise;
+  private rain!: Noise;
+  private wetTire!: Noise;
   private impact!: Noise;
   private shift!: Noise;
   private starter!: Noise;
@@ -75,6 +78,8 @@ export class DrivingAudio {
     for (let i = 0; i < data.length; i++) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; data[i] = seed / 2147483648 - 1; }
     this.wind = this.noise(ctx, buffer, this.effectsBus, 'bandpass', 1000, 0);
     this.road = this.noise(ctx, buffer, this.effectsBus, 'lowpass', 950, .41);
+    this.rain = this.noise(ctx, buffer, this.effectsBus, 'highpass', 2200, .93);
+    this.wetTire = this.noise(ctx, buffer, this.effectsBus, 'bandpass', 1400, 1.37);
     this.impact = this.noise(ctx, buffer, this.effectsBus, 'lowpass', 650, .83);
     this.shift = this.noise(ctx, buffer, this.engineBus, 'bandpass', 340, 1.22);
     this.starter = this.noise(ctx, buffer, this.engineBus, 'bandpass', 190, 1.61);
@@ -121,7 +126,7 @@ export class DrivingAudio {
     this.active = false; this.lastHorn = -Infinity; this.lastGear = null; this.lastUpdate = -Infinity; this.lastImpact = -Infinity;
     const ctx = this.context; if (!ctx || this.unavailable) return;
     const now = ctx.currentTime;
-    for (const gain of [this.gate, this.engineGain, this.wind.gain, this.road.gain, this.impact.gain, this.shift.gain, this.starter.gain, this.relay.gain, this.pump.gain, this.workshop.gain, this.hornGain, ...this.voices.map(v => v.gain)]) {
+    for (const gain of [this.gate, this.engineGain, this.wind.gain, this.road.gain, this.rain.gain, this.wetTire.gain, this.impact.gain, this.shift.gain, this.starter.gain, this.relay.gain, this.pump.gain, this.workshop.gain, this.hornGain, ...this.voices.map(v => v.gain)]) {
       gain.gain.cancelScheduledValues(now); gain.gain.setValueAtTime(0, now);
     }
     for (const voice of this.voices) voice.id = null;
@@ -168,7 +173,7 @@ export class DrivingAudio {
     gain.cancelScheduledValues(now); gain.setValueAtTime(0, now); gain.linearRampToValueAtTime(.16, now + .025);
     gain.setValueAtTime(.16, now + .23); gain.linearRampToValueAtTime(0, now + .32);
   }
-  update(sample: EngineSample, listener: Listener, sources: readonly SoundVehicle[]): void {
+  update(sample: EngineSample, listener: Listener, sources: readonly SoundVehicle[], raining = false, intensity = Number(raining), wetness = Number(raining)): void {
     const ctx = this.context;
     if (!this.active || this.settings.muted || !ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime;
@@ -176,6 +181,9 @@ export class DrivingAudio {
     if (now - this.lastUpdate < 1 / 30) return;
     this.lastUpdate = now;
     const mix = engineMix(sample);
+    const wet = wetAudioMix(raining, sample.speed, sample.offroad, intensity, wetness);
+    smooth(this.rain.gain.gain, wet.rain, now);
+    smooth(this.wetTire.gain.gain, wet.tire, now); smooth(this.wetTire.filter.frequency, wet.tireCutoff, now);
     smooth(this.engine.frequency, mix.frequency, now); smooth(this.harmonic.frequency, mix.frequency * 2, now);
     smooth(this.engineGain.gain, mix.engine, now); smooth(this.engineFilter.frequency, mix.cutoff, now);
     smooth(this.wind.gain.gain, mix.wind, now); smooth(this.road.gain.gain, mix.road, now); smooth(this.road.filter.frequency, mix.roadCutoff, now);

@@ -1,3 +1,8 @@
+import { DYNAMIC_WEATHER_KEY, parseDynamicWeather, selectPrecipitation, advanceWeather, weatherDescription } from './core/dynamic-weather.ts';
+import { CLOCK_KEY, parseClock, advanceClock, clockText, parseClockTime, solarState } from './core/day-night.ts';
+import { WindscreenState, WIPER_LABELS } from './core/wipers.ts';
+import { WindscreenRenderer } from './rendering/windscreen.ts';
+import { parseWeather, WEATHER_KEY } from './core/weather.ts';
 import { WorkshopSession } from './core/workshop.ts';
 import type { WorkshopStatus } from './core/workshop.ts';
 import { RefuellingSession } from './core/refuelling.ts';
@@ -53,6 +58,20 @@ const settingsKey = 'autobahn-unlimited.mobile.v1';
 let stored: string | null = null;
 try { stored = localStorage.getItem(settingsKey); } catch { /* Private/storage-blocked browsers still work. */ }
 const settings = parseSettings(stored);
+let storedWeather: string | null = null;
+try { storedWeather = localStorage.getItem(WEATHER_KEY); } catch { /* Storage optional. */ }
+let weather = parseWeather(storedWeather);
+let storedDynamic: string | null = null;
+try { storedDynamic = localStorage.getItem(DYNAMIC_WEATHER_KEY); } catch { /* Storage optional. */ }
+const conditions = parseDynamicWeather(storedDynamic);
+if (weather.precipitation !== 'auto') selectPrecipitation(conditions, weather.precipitation);
+function saveWeather(): void {
+  try { localStorage.setItem(WEATHER_KEY, JSON.stringify(weather)); localStorage.setItem(DYNAMIC_WEATHER_KEY, JSON.stringify(conditions)); } catch { /* Session weather still works. */ }
+}
+let storedClock: string | null = null;
+try { storedClock = localStorage.getItem(CLOCK_KEY); } catch { /* Storage optional. */ }
+const clock = parseClock(storedClock);
+function saveClock(): void { try { localStorage.setItem(CLOCK_KEY, JSON.stringify(clock)); } catch { /* Session clock still works. */ } }
 const audioKey = 'autobahn-unlimited.audio.v1';
 let storedAudio: string | null = null;
 try { storedAudio = localStorage.getItem(audioKey); } catch { /* Storage is optional. */ }
@@ -95,6 +114,19 @@ function updateWheel(t: Telemetry): void { wheelArt.style.transform = `rotate(${
 async function boot(): Promise<void> {
   await initializePhysics();
   const car = new Car(), traffic = new Traffic(), scene = new DrivingScene(element('view'), traffic);
+  car.setWeather(weather, conditions);
+  let solar = clock.automatic ? solarState(clock.minute) : undefined;
+  scene.setWeather(weather, solar, true, conditions);
+  const glass = new WindscreenState();
+  const glassRenderer = new WindscreenRenderer(element<HTMLCanvasElement>('windscreen-effects'));
+  const drawGlass = () => glassRenderer.render(glass, conditions.intensity > 0, solar ? solar.daylight < .35 : weather.daylight === 'night', solar ? 1-solar.daylight : Number(weather.daylight === 'night'));
+  const wiperButton = element<HTMLButtonElement>('wipers');
+  const showWipers = () => {
+    text(wiperButton, `WIP ${WIPER_LABELS[glass.mode]}`);
+    wiperButton.dataset.mode = glass.mode;
+    wiperButton.setAttribute('aria-label', `Wipers: ${glass.mode}`);
+  };
+  showWipers();
   const equipment = new VehicleEquipment(), cruise = new CruiseControl();
   const pump = new RefuellingSession(), workshop = new WorkshopSession();
   const cruiseStatus = element('cruise-status'), cruiseMode = element('cruise-mode');
@@ -199,6 +231,47 @@ async function boot(): Promise<void> {
   quality.value = settings.quality; scene.setQuality(settings.quality);
   mirrorQuality.value = settings.mirrorQuality; scene.setMirrorQuality(settings.mirrorQuality);
   showFps.checked = settings.showFps;
+  const daylight = element<HTMLSelectElement>('daylight'), precipitation = element<HTMLSelectElement>('precipitation');
+  const weatherStatus = element('weather-status');
+  const clockTime = element<HTMLInputElement>('clock-time'), clockRate = element<HTMLSelectElement>('clock-rate');
+  const updateWeatherStatus = () => {
+    const phase = solar?.phase ?? (weather.daylight === 'night' ? 'Darkness' : 'Daylight');
+    const prefix = clock.automatic ? `${clockText(clock.minute)} · ${phase}` : phase;
+    text(weatherStatus, `${prefix} · ${weather.precipitation === 'auto' ? weatherDescription(conditions) : weather.precipitation === 'rain' ? 'Rain · wet road' : 'Clear · dry road'}`);
+    weatherStatus.dataset.rainIntensity = conditions.intensity.toFixed(4);
+    weatherStatus.dataset.roadWetness = conditions.wetness.toFixed(4);
+    weatherStatus.hidden = !clock.automatic && weather.daylight === 'day' && weather.precipitation === 'clear';
+  };
+  const showWeather = () => {
+    daylight.value = clock.automatic ? 'cycle' : weather.daylight; precipitation.value = weather.precipitation;
+    element('clock-time-setting').hidden = element('clock-rate-setting').hidden = !clock.automatic;
+    clockTime.value = clockText(clock.minute); clockRate.value = String(clock.rate);
+    updateWeatherStatus();
+    text(element('weather-help'), weather.precipitation === 'auto' ? 'Automatic weather changes during active driving. Rain intensity and road grip change gradually; wet roads stay slippery after rain ends.' : weather.precipitation === 'rain' ? 'Wet roads: reduced grip and longer braking distance. Use headlights, Quick → wipers, and slow down.' : clock.automatic ? 'Time advances only while driving. Use headlights at dusk and after dark.' : weather.daylight === 'night' ? 'Switch on low or high beams in the Lights panel for better visibility.' : 'Clear conditions with normal grip.');
+  };
+  let clockVisualElapsed = 0;
+  const refreshClock = (refreshMirrors = false) => {
+    solar = clock.automatic ? solarState(clock.minute) : undefined;
+    scene.setWeather(weather, solar, refreshMirrors, conditions);
+    updateWeatherStatus(); clockVisualElapsed = 0;
+  };
+  const changeWeather = () => {
+    clock.automatic = daylight.value === 'cycle';
+    const selectedTime = parseClockTime(clockTime.value);
+    if (selectedTime !== undefined && clockTime.value !== clockText(clock.minute)) clock.minute = selectedTime;
+    clock.rate = clockRate.value === '30' ? 30 : clockRate.value === '120' ? 120 : 60;
+    const previousMode = weather.precipitation;
+    weather = parseWeather(JSON.stringify({ daylight: clock.automatic ? weather.daylight : daylight.value, precipitation: precipitation.value }));
+    if (previousMode !== weather.precipitation) selectPrecipitation(conditions, weather.precipitation);
+    car.setWeather(weather, conditions); refreshClock(true); showWeather();
+    saveWeather();
+    saveClock();
+    if (weather.precipitation === 'clear') glass.clearDrops();
+    if (!graphicsLost) { scene.render(car, true); drawGlass(); }
+  };
+  showWeather();
+  daylight.addEventListener('change', changeWeather); precipitation.addEventListener('change', changeWeather);
+  clockTime.addEventListener('change', changeWeather); clockRate.addEventListener('change', changeWeather);
   sensitivity.addEventListener('change', () => { settings.sensitivity = sensitivity.value as Sensitivity; input.sensitivity = settings.sensitivity; saveSettings(); });
   quality.addEventListener('change', () => { settings.quality = quality.value as Quality; scene.setQuality(settings.quality); if (!graphicsLost) scene.render(car); updatePerformance(); saveSettings(); });
   mirrorQuality.addEventListener('change', () => { settings.mirrorQuality = mirrorQuality.value as MirrorQuality; scene.setMirrorQuality(settings.mirrorQuality); if (!graphicsLost) scene.render(car); saveSettings(); });
@@ -268,7 +341,7 @@ async function boot(): Promise<void> {
     if (!started) return;
     if (paused) { stopService(); updateAssistance(); return; }
     pump.reset(); workshop.reset();
-    paused = true; cancelCruise(); operationEpoch++; audio.pause(); updateAudioStatus(); input.enabled = false; input.clear(); input.tilt.invalidate(); accumulator = 0; last = undefined;
+    paused = true; if (clock.automatic || weather.precipitation === 'auto') { if (!graphicsLost) refreshClock(); showWeather(); saveClock(); saveWeather(); } cancelCruise(); operationEpoch++; audio.pause(); updateAudioStatus(); input.enabled = false; input.clear(); input.tilt.invalidate(); accumulator = 0; last = undefined;
     scene.performance.reset(); updateHUD(car.telemetry, car.collisionTime > 0); updatePerformance(); updateTiltUI();
     title.textContent = 'Pit stop.'; menuText.textContent = reason;
     start.textContent = 'Resume drive'; element('reset').hidden = false; overlay.hidden = false; overlay.scrollTop = 0;
@@ -367,6 +440,8 @@ async function boot(): Promise<void> {
     });
   };
   tabs.forEach((name, i) => bindControl(element<HTMLButtonElement>(`${name}-panel-tab`), () => { if (!paused) switchBank(i); }));
+  const cycleWipers = () => { if (!paused && !graphicsLost) { glass.cycle(); showWipers(); drawGlass(); } };
+  bindControl(wiperButton, cycleWipers);
   const operateCruise = (action: CruiseAction) => {
     if (paused || graphicsLost) return;
     operationNotice = cruise.command(action, car.telemetry, input.read().brake, aligned() && car.collisionTime <= 0);
@@ -386,6 +461,7 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', e => {
     if (e.repeat || e.defaultPrevented || paused || graphicsLost || e.ctrlKey || e.metaKey || e.altKey ||
       e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
+    if (e.code === 'KeyV') { e.preventDefault(); cycleWipers(); return; }
     const actions: Record<string, Selector | 'ignition' | 'parking'> = {
       Digit1: 'P', Digit2: 'R', Digit3: 'N', Digit4: 'D', KeyP: 'P', KeyR: 'R', KeyN: 'N', KeyI: 'ignition', KeyB: 'parking'
     };
@@ -424,9 +500,9 @@ async function boot(): Promise<void> {
     overlay.hidden = false; assistance.hidden = true; repair.hidden = true; pumpPanel.hidden = workshopPanel.hidden = true; title.textContent = 'Graphics interrupted'; menuText.textContent = 'Reload the page to restart the graphics engine.'; start.textContent = 'Reload required'; start.disabled = true;
   });
   scene.renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
-  updateEquipment(); updateCruise(); scene.render(car); updateHUD(car.telemetry, car.collisionTime > 0); updateWheel(car.telemetry); updatePerformance(); updateTiltUI();
+  updateEquipment(); updateCruise(); scene.render(car); drawGlass(); updateHUD(car.telemetry, car.collisionTime > 0); updateWheel(car.telemetry); updatePerformance(); updateTiltUI();
   // Observe the actual canvas container, including mobile browser toolbar and fullscreen changes.
-  const resize = () => { if (!graphicsLost) { scene.resize(); if (paused) scene.render(car); } };
+  const resize = () => { if (!graphicsLost) { scene.resize(); if (paused) { scene.render(car); drawGlass(); } } };
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resize).observe(element('view'));
   else window.addEventListener('resize', resize);
   // No paused frames or background time feed the fixed-step accumulator or adaptive policy.
@@ -439,15 +515,19 @@ async function boot(): Promise<void> {
       let recovered = false;
       while (accumulator >= STEP) {
         const progress = car.progress, recovery = car.recoveryCount;
-        traffic.step({ progress, offset: roadOffset(car.body.translation().x, progress), speed: -car.body.linvel().z, signal: equipment.state.signal });
+        if (weather.precipitation === 'auto') { advanceWeather(conditions, STEP); car.setWeather(weather, conditions); }
+        const weatherRisk = Math.max(conditions.intensity, conditions.wetness);
+        traffic.step({ progress, offset: roadOffset(car.body.translation().x, progress), speed: -car.body.linvel().z, signal: equipment.state.signal }, weatherRisk);
         const vehicles = traffic.activeVehicles();
         const surface = roadSurface(progress, offset());
         if (surface !== 'motorway' && cruise.state.active) cancelCruise();
         const lead = cruise.state.active && cruise.state.mode === 'adaptive' ? cruiseLeader(progress, offset(), vehicles) : undefined;
-        const controls = cruise.apply(input.read(), car.telemetry, aligned() && car.collisionTime <= 0, lead);
+        const controls = cruise.apply(input.read(), car.telemetry, aligned() && car.collisionTime <= 0, lead, weatherRisk);
         throttle = controls.brake > 0 ? 0 : controls.throttle;
         const beforeSpeed = car.telemetry.speed;
         car.step(controls, vehicles);
+        if (clock.automatic) advanceClock(clock, STEP);
+        if (clock.automatic || weather.precipitation === 'auto') clockVisualElapsed += STEP;
         if (car.collisionTime > 0 || car.recoveryCount !== recovery || !car.telemetry.operation.running || car.telemetry.condition.hot) cancelCruise();
         if (car.contactIds.length || car.guardrailContact || car.facilityContact) audio.collision(beforeSpeed);
         for (const id of car.contactIds) traffic.reportContact(id);
@@ -466,9 +546,11 @@ async function boot(): Promise<void> {
           return { id: vehicle.id, x: pose.x, z: pose.z, vx: -Math.sin(pose.yaw) * vehicle.speed, vz: -Math.cos(pose.yaw) * vehicle.speed,
             speed: vehicle.speed, truck: vehicle.kind === 'truck', acceleration: vehicle.acceleration };
         });
-        audio.update({ ...car.telemetry, throttle: car.telemetry.operation.running ? throttle : 0 }, { x: p.x, z: p.z, vx: v.x, vz: v.z, rightX: rightX / length, rightZ: rightZ / length }, sources);
+        audio.update({ ...car.telemetry, throttle: car.telemetry.operation.running ? throttle : 0 }, { x: p.x, z: p.z, vx: v.x, vz: v.z, rightX: rightX / length, rightZ: rightZ / length }, sources, conditions.intensity > 0, conditions.intensity, conditions.wetness);
       }
-      updateEquipment(); updateCruise(); scene.adapt(frameDt); updateWheel(car.telemetry); scene.render(car, recovered);
+      if ((clock.automatic || weather.precipitation === 'auto') && (clockVisualElapsed >= .1 || paused)) refreshClock();
+      updateEquipment(); updateCruise(); scene.adapt(frameDt); updateWheel(car.telemetry); scene.render(car, recovered, frameDt);
+      if (!paused) { glass.step(frameDt, conditions.intensity > 0, car.telemetry.speed, conditions.intensity); drawGlass(); }
     }
     if (paused && pumping()) {
       if (!document.hasFocus()) stopPump();

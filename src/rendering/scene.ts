@@ -1,3 +1,7 @@
+import { cycleWeatherProfile, mixColor, type SolarState } from '../core/day-night.ts';
+import { WetRoadEffects } from './wet-road.ts';
+import { DEFAULT_WEATHER, weatherProfile, type WeatherConditions, type WeatherSettings } from '../core/weather.ts';
+import { DrivingRain } from './rain.ts';
 import type { Beam } from '../core/equipment.ts';
 import * as THREE from 'three';
 import type { Car } from '../physics/car.ts';
@@ -20,6 +24,12 @@ export class DrivingScene {
   trafficCount = 0;
   private readonly mirrors: DrivingMirrors;
   private readonly sky = createSky();
+  private readonly hemisphere = new THREE.HemisphereLight(0xe4f2ff, 0x98836a, 1.6);
+  private readonly sun = new THREE.DirectionalLight(0xffeed2, 2.2);
+  private readonly rain: DrivingRain;
+  private readonly wetRoad: WetRoadEffects;
+  private weather = weatherProfile(DEFAULT_WEATHER);
+  private darkness = 0;
   private readonly headlamps = [-1, 1].map(() => new THREE.SpotLight(0xfff1d4, 0, 65, .27, .65, 2));
   private beam: Beam = 'off';
   private readonly lampOffset = new THREE.Vector3();
@@ -40,13 +50,15 @@ export class DrivingScene {
     host.append(this.renderer.domElement);
     this.scene.background = new THREE.Color(0xc2d7df);
     this.scene.fog = new THREE.Fog(0xc2d7df, 220, 780);
-    this.scene.add(new THREE.HemisphereLight(0xe4f2ff, 0x98836a, 1.6));
-    const sun = new THREE.DirectionalLight(0xffeed2, 2.2); sun.position.set(-35, 80, 35); this.scene.add(sun);
+    this.sun.position.set(-35, 80, 35); this.scene.add(this.hemisphere, this.sun);
     this.scene.add(this.sky);
     for (const lamp of this.headlamps) { lamp.visible = false; this.scene.add(lamp, lamp.target); }
     this.highway = new Highway(this.scene);
     this.trafficModels = new TrafficModels(this.scene);
     this.mirrors = new DrivingMirrors(host, this.renderer);
+    this.rain = new DrivingRain(this.scene);
+    this.wetRoad = new WetRoadEffects(this.scene);
+    this.setWeather(DEFAULT_WEATHER);
     this.resize();
   }
   resize(): void {
@@ -58,7 +70,7 @@ export class DrivingScene {
     this.camera.updateProjectionMatrix();
     this.mirrors.layout(this.performance.scale);
   }
-  render(car: Car, refreshMirrors = false): void {
+  render(car: Car, refreshMirrors = false, dt = 0): void {
     const p = car.body.translation(), q = car.body.rotation();
     this.position.set(p.x, p.y, p.z);
     this.rotation.set(q.x, q.y, q.z, q.w);
@@ -81,10 +93,40 @@ export class DrivingScene {
     const vehicles = this.traffic.sample(car.progress);
     this.trafficCount = vehicles.length;
     this.trafficModels.update(vehicles, car.worldOrigin);
+    this.wetRoad.update(vehicles, car.progress, car.worldOrigin, dt, this.performance.scale, this.weather.night, this.weather.wetness > 0, this.darkness, this.weather.wetness);
     if (refreshMirrors) this.mirrors.invalidate();
+    this.rain.mesh.visible = false; // Camera-relative rain is only in the forward view.
     this.mirrors.update(this.scene, this.position, this.yaw.y, this.performance.scale, performance.now() / 1000);
+    this.rain.mesh.visible = this.weather.rain;
+    if (this.weather.rain) this.rain.update(this.camera, dt, this.performance.scale, this.weather.night, car.telemetry.speed, this.darkness, this.weather.intensity);
     this.renderer.render(this.scene, this.camera);
     this.mirrors.composite();
+  }
+  setWeather(settings: Readonly<WeatherSettings>, solar?: SolarState, refreshMirrors = true, conditions?: Readonly<WeatherConditions>): void {
+    const profile = this.weather = solar ? cycleWeatherProfile(settings, solar, conditions) : weatherProfile(settings, conditions);
+    const light = solar?.daylight ?? Number(!profile.night);
+    this.darkness = 1-light;
+    (this.scene.background as THREE.Color).setHex(profile.fogColor);
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.setHex(profile.fogColor); fog.near = profile.fogNear; fog.far = profile.fogFar;
+    this.hemisphere.intensity = profile.hemisphere;
+    this.hemisphere.color.setHex(mixColor(0x9bb5ff, 0xe4f2ff, light));
+    this.hemisphere.groundColor.setHex(mixColor(0x586070, 0x98836a, light));
+    this.sun.intensity = profile.sunlight;
+    this.sun.color.setHex(mixColor(0xffa067, 0xffeed2, 1-(solar?.twilight ?? 0)));
+    if (solar) this.sun.position.set(...solar.sun).multiplyScalar(80);
+    else this.sun.position.set(-35, 80, 35);
+    const uniforms = this.sky.material.uniforms;
+    uniforms.night.value = this.darkness;
+    uniforms.twilight.value = solar?.twilight ?? 0;
+    uniforms.sunGlow.value = solar ? Math.max(solar.direct, solar.twilight * .7) : 1;
+    uniforms.sunDirection.value.set(...(solar?.sun ?? [-.45,.65,.5]));
+    uniforms.moonDirection.value.set(...(solar?.moon ?? [.38,.52,-.76]));
+    this.sky.material.uniforms.rain.value = profile.intensity;
+    this.sky.material.uniforms.horizon.value.setHex(profile.fogColor);
+    this.highway.setWeather(profile, light);
+    this.trafficModels.setReducedVisibility(profile.night || profile.intensity > .18);
+    if (refreshMirrors) this.mirrors.invalidate();
   }
   /** Shadow-free lights illuminate actual scene geometry; no extra render pass. */
   setHeadlights(beam: Beam): void {

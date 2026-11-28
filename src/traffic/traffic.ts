@@ -1,7 +1,7 @@
 import type { Signal } from '../core/equipment.ts';
 import { LANE_WIDTH, OPPOSITE_CENTER, roadCenter, roadSlope, STEP } from '../core/driving.ts';
 import { seededRandom } from '../core/scenery.ts';
-import { advanceDriver, driverAcceleration } from './driver.ts';
+import { advanceDriver, driverAcceleration, weatherDriver } from './driver.ts';
 import type { DriverProfile, Leader } from './driver.ts';
 import { INDICATOR_LEAD, LANE_CHANGE_DURATION, LANE_CHANGE_COOLDOWN, laneChangeMotion, laneChangeScore, laneChangeVelocity } from './lane-change.ts';
 import type { LaneChange, Follower } from './lane-change.ts';
@@ -85,6 +85,7 @@ const halfLength = (v: TrafficVehicle) => VEHICLE_LENGTH[v.kind] / 2;
  */
 export class Traffic {
   private ticks = 0;
+  private weatherRisk = 0;
   private center = 0;
   private serial = 0;
   private streams: TrafficVehicle[][] = LANES.map(() => []);
@@ -177,7 +178,7 @@ export class Traffic {
         const gap = d * (other.progress - rearCar.progress) - halfLength(other) - halfLength(rearCar);
         if (other.id !== car.id && other.id !== rearCar.id && other.direction === d && occupiesLane(other, lane) && d * (other.progress - rearCar.progress) > 0 && (!currentLeader || gap < currentLeader.gap)) currentLeader = { gap, speed: other.speed };
       }
-      behind = { profile: rearCar.profile, speed: rearCar.speed, currentLeader, newLeader: { gap: rearGap, speed: car.speed } };
+      behind = { profile: weatherDriver(rearCar.profile, this.weatherRisk), speed: rearCar.speed, currentLeader, newLeader: { gap: rearGap, speed: car.speed } };
     }
     return { ahead, behind, rearGap, rearSpeed };
   }
@@ -185,7 +186,8 @@ export class Traffic {
   /** Reserve both lanes before signalling. Decisions are sequential at 2 Hz so
    * conflicting changes see earlier reservations; longitudinal motion uses a
    * common snapshot, followed by a front-to-back bumper clearance guard. */
-  step(player?: TrafficPlayer): void {
+  step(player?: TrafficPlayer, weatherRisk = 0): void {
+    this.weatherRisk = Number.isFinite(weatherRisk) ? Math.max(0, Math.min(1, weatherRisk)) : 0;
     if (player && !finitePlayer(player)) return;
     const center = player?.progress ?? this.center;
     if (Math.abs(center - this.center) > TRAFFIC_BEHIND + BUFFER) this.populate(center);
@@ -198,12 +200,12 @@ export class Traffic {
         const car = cars[i];
         if (car.change || (car.cooldown ?? 0) > 0 || car.speed < 2) continue;
         const current = this.neighbors(car, car.lane, cars, player).ahead;
-        let best = .12, target = car.lane;
+        let best = .12 + .35 * this.weatherRisk, target = car.lane;
         for (const candidate of [car.lane - 1, car.lane + 1]) {
           if (candidate < 0 || candidate > (car.kind === 'truck' ? 1 : 2)) continue;
           if (this.playerIntendsLane(car, candidate, player) && player && Math.abs(car.progress - player.progress) < 60) continue;
           const n = this.neighbors(car, candidate, cars, player);
-          const score = laneChangeScore(car.profile, car.speed, current, n.ahead, n.behind, n.rearGap, n.rearSpeed, candidate < car.lane);
+          const score = laneChangeScore(weatherDriver(car.profile, this.weatherRisk), car.speed, current, n.ahead, n.behind, n.rearGap, n.rearSpeed, candidate < car.lane, this.weatherRisk);
           if (score > best) { best = score; target = candidate; }
         }
         if (target !== car.lane) cars[i] = { ...car, change: { target, elapsed: 0 } };
@@ -216,7 +218,8 @@ export class Traffic {
       for (const car of previous) {
         const lanes = car.change ? [car.lane, car.change.target] : [car.lane];
         // The most restrictive lane controls longitudinal acceleration throughout the change.
-        let acceleration = car.profile.acceleration;
+        const profile = weatherDriver(car.profile, this.weatherRisk);
+        let acceleration = profile.acceleration;
         for (const lane of lanes) {
           let leader: Leader | undefined;
           for (const other of previous) {
@@ -231,7 +234,7 @@ export class Traffic {
             const gap = separation - halfLength(car) - 1.85;
             if (separation > 0 && (!leader || gap < leader.gap)) leader = { gap, speed: d * player.speed };
           }
-          acceleration = Math.min(acceleration, driverAcceleration(car.profile, car.speed, leader));
+          acceleration = Math.min(acceleration, driverAcceleration(profile, car.speed, leader));
         }
         const contactYield = Math.max(0, (car.contactYield ?? 0) - STEP);
         if (contactYield > 0) acceleration = Math.min(acceleration, -1.5);
@@ -239,7 +242,7 @@ export class Traffic {
         let distance = motion.distance, speed = motion.speed;
         for (const { before, after } of moved) {
           if (!lanes.some(lane => occupiesLane(before, lane))) continue;
-          const available = Math.max(0, d * (after.progress - car.progress) - halfLength(before) - halfLength(car) - car.profile.minimumGap);
+          const available = Math.max(0, d * (after.progress - car.progress) - halfLength(before) - halfLength(car) - profile.minimumGap);
           if (distance > available) { distance = available; speed = Math.min(speed, after.speed, distance / STEP); }
         }
         const actualAcceleration = (speed - car.speed) / STEP;

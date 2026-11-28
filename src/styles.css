@@ -204,3 +204,16 @@ button:disabled { cursor: default; opacity: .65; }
 .overlay:has(#pump-panel:not([hidden]), #workshop-panel:not([hidden])) .menu h1 { font-size:clamp(27px,7dvh,42px); }
 .overlay:has(#pump-panel:not([hidden]), #workshop-panel:not([hidden])) .menu { padding-block:12px; }
 .menu #reset { display: block; margin-top: 9px; background: #263743; color: #e5eef4; border: 1px solid #73818b; box-shadow: none; }
+
+/* Weather status stays in the centre console; never add a windscreen HUD. */
+.weather-status { color:#a8bac6; font-size:10px; line-height:1.2; text-align:center; overflow-wrap:anywhere; }
+
+/* Forward glass has no controls and cannot intercept steering or pedal touches. */
+#windscreen-effects { position:absolute; inset:0; width:100%; height:100%; z-index:1; pointer-events:none; }
+.quick-controls { grid-template-columns:repeat(5,minmax(44px,1fr)); }
+#wipers { padding:2px; font-size:9px; white-space:normal; line-height:1.15; }
+#wipers[data-mode]:not([data-mode="off"]) { color:#a8e2b6; border-color:#8ecba4; }
+
+/* The optional simulation clock belongs to the existing settings grid. */
+#clock-time { min-width:0; width:100%; min-height:44px; font:inherit; color:inherit; background:#17232c; border:1px solid #536571; border-radius:6px; padding:6px 8px; }
+#clock-time-setting[hidden], #clock-rate-setting[hidden] { display:none !important; }

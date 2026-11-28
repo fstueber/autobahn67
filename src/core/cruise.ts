@@ -1,3 +1,4 @@
+import { weatherFraction } from './weather.ts';
 import { clamp, driveForce, normalizeControls, resistanceForce, VEHICLE_MASS } from './driving.ts';
 import type { Controls, Telemetry } from './driving.ts';
 
@@ -39,7 +40,7 @@ export class CruiseControl {
   }
   /** Brake always wins and cancels CC/ACC; manual gas overrides cruise but never the speed limiter.
    * ACC holds at a standstill until an explicit resume or manual takeover. */
-  apply(raw: Controls, t: Telemetry, aligned: boolean, lead?: CruiseLead): Controls {
+  apply(raw: Controls, t: Telemetry, aligned: boolean, lead?: CruiseLead, weatherRisk = 0): Controls {
     const input = normalizeControls(raw), s = this.value;
     if (!s.active || s.target === null) return input;
     if (!this.available(t, aligned)) { this.cancel(); return input; }
@@ -55,16 +56,17 @@ export class CruiseControl {
       return input;
     }
     if (s.holding) return { ...input, throttle: 0, brake: .35 };
-    let desired = target;
+    const risk = s.mode === 'adaptive' ? weatherFraction(weatherRisk) : 0;
+    let desired = s.mode === 'adaptive' ? Math.min(target, MAX_TARGET / 3.6 * (1-.25*risk)) : target;
     if (s.mode === 'adaptive' && lead && Number.isFinite(lead.gap) && Number.isFinite(lead.speed)) {
       // Time-gap policy plus a closing-speed stopping envelope. Approximate,
       // deliberately conservative; not an autonomous emergency braking system.
       const gap = Math.max(0, lead.gap), leaderSpeed = Math.max(0, lead.speed);
-      const desiredGap = 4 + 1.8 * v;
+      const desiredGap = 4 + 2 * risk + (1.8 + 1.2 * risk) * v;
       const following = Math.max(0, leaderSpeed + (gap - desiredGap) / 2.5);
-      const stopping = Math.sqrt(leaderSpeed ** 2 + 2 * 2.5 * Math.max(0, gap - 4));
-      desired = Math.min(target, following, stopping);
-      s.following = desired < target - .1;
+      const stopping = Math.sqrt(leaderSpeed ** 2 + 2 * (2.5 - .75*risk) * Math.max(0, gap - 4 - 2*risk));
+      desired = Math.min(desired, following, stopping);
+      s.following = Math.min(following, stopping) < Math.min(target, MAX_TARGET / 3.6 * (1-.25*risk)) - .1;
       if (desired < .4 && v < .4) { s.holding = true; return { ...input, throttle: 0, brake: .35 }; }
     }
     // Feed-forward rolling/air resistance plus bounded proportional acceleration.

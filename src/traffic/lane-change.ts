@@ -17,10 +17,10 @@ export function laneChangeMotion(elapsed: number): { fraction: number; rate: num
  * The player is never assigned a driver profile or controlled by this model.
  */
 export function laneChangeScore(profile: DriverProfile, speed: number, current: Leader | undefined,
-    ahead: Leader | undefined, behind: Follower | undefined, rearGap: number, rearSpeed: number, right: boolean): number {
+    ahead: Leader | undefined, behind: Follower | undefined, rearGap: number, rearSpeed: number, right: boolean, weatherRisk = 0): number {
   const horizon = INDICATOR_LEAD + LANE_CHANGE_DURATION;
-  if (ahead && ahead.gap < Math.max(8, speed * .9) + Math.max(0, speed - ahead.speed) * horizon) return -Infinity;
-  if (rearGap < Math.max(8, rearSpeed * .9) + Math.max(0, rearSpeed - speed) * horizon) return -Infinity;
+  if (ahead && ahead.gap < Math.max(8, speed * (.9 + .65 * weatherRisk)) + Math.max(0, speed - ahead.speed) * horizon) return -Infinity;
+  if (rearGap < Math.max(8, rearSpeed * (.9 + .65 * weatherRisk)) + Math.max(0, rearSpeed - speed) * horizon) return -Infinity;
   const next = driverAcceleration(profile, speed, ahead), previous = driverAcceleration(profile, speed, current);
   if (next < -profile.comfortableBraking) return -Infinity;
   let courtesy = 0;

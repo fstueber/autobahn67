@@ -22,9 +22,9 @@ async function installAnalyser(page: Page): Promise<void> {
 }
 
 // Exercise the real Web Audio graph without Three.js, WASM, or a physical speaker.
-// Concatenate only the three dependency-free modules in dependency order.
+// Concatenate only the dependency-free modules in dependency order.
 test('procedural audio activates, emits signal, mutes, suspends and resumes', async ({ page }) => {
-  const paths = ['core/driving.ts', 'core/audio.ts', 'audio/driving-audio.ts'];
+  const paths = ['core/driving.ts', 'core/audio.ts', 'core/wet-road.ts', 'audio/driving-audio.ts'];
   const modules = await Promise.all(paths.map(async path => {
     const source = await readFile(new URL(`../../src/${path}`, import.meta.url), 'utf8');
     return ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
@@ -74,7 +74,7 @@ test('sound preferences persist independently of graphics preferences', async ({
 });
 
 test('horn and indicator click produce independent procedural effects', async ({ page }) => {
-  const paths = ['core/driving.ts', 'core/audio.ts', 'audio/driving-audio.ts'];
+  const paths = ['core/driving.ts', 'core/audio.ts', 'core/wet-road.ts', 'audio/driving-audio.ts'];
   const modules = await Promise.all(paths.map(async path => {
     const source = await readFile(new URL(`../../src/${path}`, import.meta.url), 'utf8');
     return ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
@@ -140,7 +140,7 @@ test('horn and indicator click produce independent procedural effects', async ({
 });
 
 test('refuelling sound uses the existing graph and respects mute and suspension', async ({ page }) => {
-  const modules = await Promise.all(['core/driving.ts', 'core/audio.ts', 'audio/driving-audio.ts'].map(async path => {
+  const modules = await Promise.all(['core/driving.ts', 'core/audio.ts', 'core/wet-road.ts', 'audio/driving-audio.ts'].map(async path => {
     const source = await readFile(new URL(`../../src/${path}`, import.meta.url), 'utf8');
     return ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
       .replace(/^import .*?;\s*$/gm, '').replace(/^export \{\};?\s*$/gm, '').replace(/\bexport /g, '');
@@ -156,4 +156,30 @@ test('refuelling sound uses the existing graph and respects mute and suspension'
   await expect.poll(() => page.evaluate<number>('rms()')).toBeLessThan(.0001);
   await page.evaluate('audio.pause()'); await expect.poll(() => page.evaluate('audio.state')).toBe('suspended');
   expect(await page.evaluate('audio.voiceCount')).toBe(6);
+});
+
+
+test('rain sound is audible at rest, clears in dry weather and suspends on pause', async ({ page }) => {
+  const modules = await Promise.all(['core/driving.ts', 'core/audio.ts', 'core/wet-road.ts', 'audio/driving-audio.ts'].map(async path => {
+    const source = await readFile(new URL(`../../src/${path}`, import.meta.url), 'utf8');
+    return ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
+      .replace(/^import .*?;\s*$/gm, '').replace(/^export \{\};?\s*$/gm, '').replace(/\bexport /g, '');
+  }));
+  await page.setContent('<button id="activate">Activate</button><script>' + modules.join('\n') + `
+    window.audio = new DrivingAudio({...DEFAULT_AUDIO});
+    window.raining = true;
+    const sample = {rpm:0,speed:0,throttle:0,offroad:false,gear:0};
+    const listener = {x:0,z:0,vx:0,vz:0,rightX:1,rightZ:0};
+    document.querySelector('#activate').onclick=()=>audio.start();
+    setInterval(()=>audio.update(sample,listener,[],window.raining),40);
+    </script>`);
+  await page.click('#activate'); await expect.poll(() => page.evaluate('audio.state')).toBe('running');
+  await installAnalyser(page);
+  await expect.poll(() => page.evaluate<number>('rms()')).toBeGreaterThan(.001);
+  await page.evaluate('window.raining=false');
+  await expect.poll(() => page.evaluate<number>('rms()')).toBeLessThan(.0001);
+  await page.evaluate('window.raining=true');
+  await expect.poll(() => page.evaluate<number>('rms()')).toBeGreaterThan(.001);
+  await page.evaluate('audio.pause()');
+  await expect.poll(() => page.evaluate('audio.state')).toBe('suspended');
 });

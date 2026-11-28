@@ -1,3 +1,5 @@
+import { mixColor } from '../core/day-night.ts';
+import type { WeatherProfile } from '../core/weather.ts';
 import { addServiceModels } from '../rendering/service-models.ts';
 import * as THREE from 'three';
 import { LANE_WIDTH, OPPOSITE_CENTER, ROAD_HALF, roadCenter, roadSlope } from '../core/driving.ts';
@@ -9,8 +11,8 @@ import type { SignKind } from '../core/scenery.ts';
 import { signTexture, surfaceTexture } from '../rendering/environment.ts';
 const grass = new THREE.MeshLambertMaterial({ color: 0xffffff });
 const verge = new THREE.MeshLambertMaterial({ color: 0x7c8b68 });
-const asphalt = new THREE.MeshLambertMaterial({ color: 0xb4b4b4 });
-const shoulder = new THREE.MeshLambertMaterial({ color: 0xd1d1d1 });
+const asphalt = new THREE.MeshPhongMaterial({ color: 0xb4b4b4, specular: 0x000000, shininess: 18 });
+const shoulder = new THREE.MeshPhongMaterial({ color: 0xd1d1d1, specular: 0x000000, shininess: 18 });
 const white = new THREE.MeshBasicMaterial({ color: 0xe9ece6, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
 const rail = new THREE.MeshLambertMaterial({ color: 0xb0b9bb, side: THREE.DoubleSide });
 const trunk = new THREE.MeshLambertMaterial({ color: 0x79583d });
@@ -86,6 +88,14 @@ export class Highway {
       service: new THREE.MeshBasicMaterial({ map: signTexture('service') }),
       merge: new THREE.MeshBasicMaterial({ map: signTexture('merge') })
     };
+  }
+  setWeather(profile: WeatherProfile, light = Number(!profile.night)): void {
+    asphalt.color.setHex(profile.roadColor); shoulder.color.setHex(profile.shoulderColor);
+    const specular = mixColor(0x000000, 0x565c65, profile.wetness);
+    asphalt.specular.setHex(specular); shoulder.specular.setHex(specular);
+    asphalt.shininess = shoulder.shininess = 18 + 30 * profile.wetness;
+    white.color.setHex(profile.markingColor);
+    for (const sign of Object.values(this.signs)) sign.color.setHex(mixColor(0xa4a9b4, 0xffffff, light));
   }
   update(progress: number, origin: number): void {
     const current = Math.floor(progress / LENGTH);

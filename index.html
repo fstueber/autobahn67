@@ -11,6 +11,7 @@
 <body>
   <main id="game" aria-label="Autobahn Unlimited driving game">
     <div id="view"></div>
+    <canvas id="windscreen-effects" aria-hidden="true" hidden></canvas>
     <div class="mirrors" aria-label="Live driving mirrors">
       <div id="mirror-rear" class="mirror rear-mirror" role="img" aria-label="Interior rear-view mirror"><div class="mirror-glass"></div></div>
       <div id="mirror-left" class="mirror left-mirror" role="img" aria-label="Left exterior mirror"><div class="mirror-glass"></div></div>
@@ -49,6 +50,7 @@
       </div>
         </div>
         <div class="console-status" aria-label="Vehicle messages">
+          <div id="weather-status" class="weather-status" hidden aria-label="Driving conditions">Daylight · Clear · dry road</div>
           <div id="performance" class="performance" hidden aria-label="Graphics performance"></div>
           <div id="tilt-notice" class="tilt-notice" hidden role="status">Tilt unavailable · use the wheel</div>
           <div id="warning" class="warning" role="status" hidden>OFF ROAD · Slow down or return to the road</div>
@@ -68,6 +70,7 @@
         <button type="button" id="quick-horn" aria-label="Quick horn" title="Horn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h5l7-5v16l-7-5H4zM19 8q4 4 0 8"/></svg></button>
         <button type="button" id="quick-right" data-equipment="right" aria-label="Quick right turn indicator" aria-pressed="false" title="Right indicator"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 7 7-7 7M3 12h14"/></svg></button>
         <button type="button" id="quick-cruise-cancel" data-cruise="cancel" aria-label="Quick cancel cruise control" title="Cancel cruise"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17a9 9 0 1 1 16 0M12 12l4-4M5 5l14 14"/></svg></button>
+        <button type="button" id="wipers" aria-label="Wipers: off" title="Cycle windscreen wipers">WIP OFF</button>
       </div>
       <div class="operation-panel" id="drive-bank" role="group" aria-label="Vehicle operation" hidden>
         <button type="button" id="select-p" data-selector="P" aria-label="Select park" aria-pressed="false">P</button>
@@ -99,7 +102,7 @@
     </section>
     
     <section class="overlay" id="overlay" aria-label="Game menu">
-      <div class="menu"><div class="eyebrow">DRIVING EXPERIENCE / VERSION 0.4.3 · REPAIR WORKSHOPS</div><h1 id="menu-title">The road<br/>is yours<span>.</span></h1><p id="menu-text">Three lanes. Overtaking traffic. Check your mirrors, manage your fuel and maintain your car at service areas.</p><button id="start" type="button" disabled>Preparing your car…</button><button id="reset" type="button" hidden aria-label="Return to road" title="Return to road">Return to road</button><button id="assistance" type="button" hidden>Roadside assistance · +5 L</button><button id="repair" type="button" hidden>Emergency repair</button><section id="pump-panel" class="pump-panel" hidden aria-labelledby="pump-title">
+      <div class="menu"><div class="eyebrow">DRIVING EXPERIENCE / VERSION 0.4.8 · DYNAMIC WEATHER</div><h1 id="menu-title">The road<br/>is yours<span>.</span></h1><p id="menu-text">Three lanes. Overtaking traffic. Check your mirrors, manage your fuel and maintain your car at service areas.</p><button id="start" type="button" disabled>Preparing your car…</button><button id="reset" type="button" hidden aria-label="Return to road" title="Return to road">Return to road</button><button id="assistance" type="button" hidden>Roadside assistance · +5 L</button><button id="repair" type="button" hidden>Emergency repair</button><section id="pump-panel" class="pump-panel" hidden aria-labelledby="pump-title">
           <h2 id="pump-title">Petrol pump</h2><p id="pump-message" role="status"></p>
           <div id="pump-controls" hidden><div class="pump-meters"><div><small>DELIVERED</small><strong><span id="pump-delivered">0.00</span> L</strong></div><div><small>TANK</small><strong><span id="pump-tank">12.0</span> / 50 L</strong></div></div>
           <progress id="pump-progress" max="1" value="0" aria-label="Refuelling progress"></progress>
@@ -114,6 +117,11 @@
         <div class="settings-grid">
           <div class="setting"><span>Steering mode</span><div class="setting-actions"><button type="button" id="touch-mode" aria-pressed="true">Touch</button><button type="button" id="tilt-mode" aria-pressed="false">Tilt</button></div></div>
           <label class="setting" for="sensitivity">Steering sensitivity<select id="sensitivity"><option value="gentle">Gentle</option><option value="normal" selected>Normal</option><option value="quick">Quick</option></select></label>
+          <label class="setting" for="daylight">Time of day<select id="daylight"><option value="day">Daylight</option><option value="night">Darkness</option><option value="cycle">Automatic cycle</option></select></label>
+          <label class="setting" for="precipitation">Weather<select id="precipitation"><option value="clear">Clear</option><option value="rain">Rain</option><option value="auto">Automatic weather</option></select></label>
+          <label class="setting" id="clock-time-setting" for="clock-time" hidden>Simulated time<input type="time" id="clock-time" value="12:00" step="60" required /></label>
+          <label class="setting" id="clock-rate-setting" for="clock-rate" hidden>Clock speed<select id="clock-rate"><option value="30">30× · 48 min/day</option><option value="60" selected>60× · 24 min/day</option><option value="120">120× · 12 min/day</option></select></label>
+          <p id="weather-help" class="settings-status" style="grid-column:1/-1">Clear conditions with normal grip.</p>
           <label class="setting" for="quality">Graphics quality<select id="quality"><option value="auto" selected>Automatic</option><option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option></select></label>
           <label class="setting" for="mirror-quality">Mirror quality<select id="mirror-quality"><option value="auto" selected>Automatic</option><option value="off">Off</option><option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option></select></label>
           <label class="setting checkbox-setting"><input type="checkbox" id="show-fps"/> Show frame rate</label>
@@ -130,7 +138,7 @@
           <label class="setting audio-slider" for="audio-traffic"><span>Traffic <output id="audio-traffic-value" for="audio-traffic">55%</output></span><input type="range" id="audio-traffic" min="0" max="100" step="5" value="55"/></label>
           <label class="setting audio-slider" for="audio-effects"><span>Road & effects <output id="audio-effects-value" for="audio-effects">55%</output></span><input type="range" id="audio-effects" min="0" max="100" step="5" value="55"/></label>
         </div><p id="audio-status" class="settings-status" role="status">Sound starts when you start or resume driving.</p>
-      </details><div class="menu-hint">Touch: drag the wheel and hold the pedals<br/>Tap Quick, Drive, Lights or Cruise to open or fold the centre controls. Service opens the pit-stop menu. The gear icon opens settings and pauses the game; return-to-road is in that menu.<br/>Release the accelerator to select P/R/N/D; stop for P, R or D. Stop in P or N and hold the brake to switch the engine off or on.<br/>Keyboard: arrows or WASD · 1–4: P/R/N/D (also P/R/N keys) · I: ignition · B: parking brake · Q/E: indicators · X: hazards · L/K: low/high beam · H: horn · Esc: pause</div></div>
+      </details><div class="menu-hint">Touch: drag the wheel and hold the pedals<br/>Tap Quick, Drive, Lights or Cruise to open or fold the centre controls. Service opens the pit-stop menu. The gear icon opens settings and pauses the game; return-to-road is in that menu.<br/>Release the accelerator to select P/R/N/D; stop for P, R or D. Stop in P or N and hold the brake to switch the engine off or on.<br/>Keyboard: arrows or WASD · 1–4: P/R/N/D (also P/R/N keys) · I: ignition · B: parking brake · Q/E: indicators · X: hazards · L/K: low/high beam · H: horn · V: wipers · Esc: pause</div></div>
     </section>
   </main>
   <script type="module" src="/src/main.ts"></script>

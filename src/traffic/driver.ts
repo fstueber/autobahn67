@@ -1,3 +1,4 @@
+import { weatherFraction } from '../core/weather.ts';
 import { clamp, STEP } from '../core/driving.ts';
 
 /** Longitudinal driving parameters (SI units). Comfortable braking is positive. */
@@ -39,4 +40,15 @@ export function advanceDriver(speed: number, acceleration: number, dt = STEP): {
   const v = Math.max(0, speed);
   const duration = acceleration < 0 ? Math.min(dt, v / -acceleration) : dt;
   return { speed: Math.max(0, v + acceleration * duration), distance: Math.max(0, v * duration + 0.5 * acceleration * duration ** 2) };
+}
+
+/** Keep baseline driver traits immutable; adverse conditions reduce speed and increase spacing. */
+export function weatherDriver(profile: DriverProfile, severity: number): DriverProfile {
+  const risk = weatherFraction(severity);
+  if (!risk) return profile;
+  return { ...profile, desiredSpeed: profile.desiredSpeed * (1-.25*risk),
+    acceleration: profile.acceleration * (1-.25*risk),
+    comfortableBraking: profile.comfortableBraking * (1-.25*risk),
+    emergencyBraking: profile.emergencyBraking * (1-.28*risk),
+    headway: profile.headway * (1+.65*risk), minimumGap: profile.minimumGap + risk*2 };
 }

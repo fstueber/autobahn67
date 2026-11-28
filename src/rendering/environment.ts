@@ -68,13 +68,20 @@ export function signTexture(kind: SignKind): THREE.CanvasTexture {
 /** Low-cost sky dome: one draw call, analytic atmospheric gradient and soft clouds.
  * The dome follows the camera and never affects road or vehicle coordinates.
  */
-export function createSky(): THREE.Mesh {
+export function createSky(): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: {},
+    uniforms: { night: { value: 0 }, twilight: { value: 0 }, sunGlow: { value: 1 }, sunDirection: { value: new THREE.Vector3(-.45,.65,.5) }, moonDirection: { value: new THREE.Vector3(.38,.52,-.76) }, rain: { value: 0 }, horizon: { value: new THREE.Color(0xc2d7df) } },
     vertexShader: `varying vec3 vDirection;
       void main(){ vDirection = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `varying vec3 vDirection;
+      uniform float night;
+      uniform float rain;
+      uniform float twilight;
+      uniform float sunGlow;
+      uniform vec3 sunDirection;
+      uniform vec3 moonDirection;
+      uniform vec3 horizon;
       float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
       float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
         return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
@@ -85,8 +92,22 @@ export function createSky(): THREE.Mesh {
         float n=noise(p)*0.58+noise(p*2.1)*0.28+noise(p*4.3)*0.14;
         float cloud=smoothstep(0.58,0.79,n)*smoothstep(0.06,0.22,h);
         sky=mix(sky,vec3(0.96,0.97,0.94),cloud*0.8);
-        float sun=max(dot(d,normalize(vec3(-0.45,0.65,0.50))),0.0);
-        sky+=vec3(0.35,0.25,0.13)*pow(sun,24.0)+vec3(0.7,0.56,0.32)*smoothstep(0.9992,0.9998,sun);
+        float sun=max(dot(d,normalize(sunDirection)),0.0);
+        sky+=(vec3(0.35,0.25,0.13)*pow(sun,24.0)+vec3(0.7,0.56,0.32)*smoothstep(0.9992,0.9998,sun))*sunGlow;
+        vec3 overcast=mix(vec3(0.30,0.36,0.42),vec3(0.18,0.23,0.30),h);
+        overcast+=vec3(n*0.10);
+        vec3 dark=mix(vec3(0.026,0.041,0.073),vec3(0.006,0.012,0.030),h);
+        vec2 stars=floor(d.xz/max(0.08,h)*420.0);
+        float star=step(0.9985,hash(stars))*smoothstep(0.10,0.40,h);
+        dark+=vec3(star*0.48)*(1.0-rain);
+        vec3 moonDir=normalize(moonDirection);
+        float moon=smoothstep(0.99984,0.99994,dot(d,moonDir));
+        dark+=vec3(0.58,0.66,0.82)*moon*(1.0-rain);
+        sky=mix(sky,overcast,rain);
+        dark=mix(dark,vec3(0.025,0.035,0.052)+vec3(n*0.012),rain);
+        sky=mix(sky,dark,night);
+        sky=mix(sky,horizon,(1.0-smoothstep(0.0,0.18,h))*max(max(night,rain),twilight*0.6));
+        sky+=vec3(0.48,0.17,0.055)*twilight*(1.0-rain*0.8)*pow(sun,5.0)*(1.0-smoothstep(0.0,0.65,h));
         gl_FragColor=vec4(sky,1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

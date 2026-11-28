@@ -365,3 +365,21 @@ test('workshop repair is bound to actual parked bay, restores condition without 
   assert.equal(car.telemetry.operation.running,false);
   assert.equal(car.telemetry.rpm,0);
 }));
+
+test('wet road reduces service braking at equal initial speed; clearing rain restores dry response', () => {
+  const measure = (wet: boolean, clearAgain = false) => {
+    const car = new Car();
+    try {
+      advance(car, 1);
+      car.setWeather({ daylight:'day', precipitation:wet ? 'rain' : 'clear' });
+      if (clearAgain) car.setWeather({ daylight:'day', precipitation:'clear' });
+      const q = car.body.rotation();
+      car.body.setLinvel({ x:-2*(q.x*q.z+q.w*q.y)*20, y:0, z:-(1-2*(q.x*q.x+q.y*q.y))*20 }, true);
+      advance(car, .75, brake);
+      return car.telemetry.speed;
+    } finally { car.dispose(); }
+  };
+  const dry = measure(false), wet = measure(true), restored = measure(true, true);
+  assert.ok(wet > dry + .1, `wet=${wet}, dry=${dry}`);
+  assert.ok(Math.abs(restored-dry)<.01);
+});

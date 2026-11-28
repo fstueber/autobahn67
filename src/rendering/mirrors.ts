@@ -90,7 +90,7 @@ export class DrivingMirrors {
     const previousTarget = this.renderer.getRenderTarget();
     this.renderer.getViewport(this.savedViewport);
     // Match the world fog colour, but fade out before the streamed traffic ends at 160 m.
-    if (fog instanceof THREE.Fog) scene.fog = new THREE.Fog(fog.color, 65, 150);
+    if (fog instanceof THREE.Fog) scene.fog = new THREE.Fog(fog.color, Math.min(fog.near, 65), Math.min(fog.far, 150));
     this.heading.setFromAxisAngle(this.up, yaw);
     try {
       this.renderer.autoClear = true;

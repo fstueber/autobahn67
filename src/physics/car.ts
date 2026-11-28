@@ -1,3 +1,4 @@
+import { DEFAULT_WEATHER, weatherProfile, weatherBrakeFactor, type WeatherConditions, type WeatherSettings } from '../core/weather.ts';
 import { workshopAccess } from '../core/workshop.ts';
 import type { WorkshopAccess } from '../core/workshop.ts';
 import type { PumpPose } from '../core/refuelling.ts';
@@ -31,6 +32,8 @@ export class Car {
   collisionTime = 0;
   recoveryCount = 0;
   private readonly wheels: RAPIER.DynamicRayCastVehicleController;
+  private weather = weatherProfile(DEFAULT_WEATHER);
+  setWeather(settings: Readonly<WeatherSettings>, conditions?: Readonly<WeatherConditions>): void { this.weather = weatherProfile(settings, conditions); }
   private gear = 1;
   private shiftRemaining = 0;
   private steer = 0;
@@ -215,8 +218,8 @@ export class Car {
       // A negative rotation about +Y turns the -Z forward vector towards +X (right).
       this.wheels.setWheelSteering(i, front ? -steeringAngle(this.steer, speed) : 0);
       this.wheels.setWheelEngineForce(i, front ? 0 : force);
-      this.wheels.setWheelBrake(i, brakeImpulse(this.operation.brake(input.brake), front));
-      this.wheels.setWheelFrictionSlip(i, (offroad ? 1.2 : 3.2) * this.condition.telemetry.gripFactor);
+      this.wheels.setWheelBrake(i, brakeImpulse(this.operation.brake(input.brake), front) * weatherBrakeFactor(this.weather, this.operation.held));
+      this.wheels.setWheelFrictionSlip(i, (offroad ? 1.2 : 3.2) * this.condition.telemetry.gripFactor * this.weather.grip);
     }
     // Explicit drag, rather than generic rigid-body damping; cap the impulse so it cannot reverse motion.
     if (speed > 0.0001) {

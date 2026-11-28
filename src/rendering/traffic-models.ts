@@ -75,6 +75,7 @@ function glassGeometry(): THREE.BufferGeometry {
 
 /** Shared instanced batches: bounded GPU allocations and at most eleven traffic draw calls. */
 export class TrafficModels {
+  private reducedVisibility = false;
   private readonly batches = new Map<PartType, THREE.InstancedMesh>();
   private readonly root = new THREE.Object3D();
   private readonly local = new THREE.Object3D();
@@ -111,6 +112,10 @@ export class TrafficModels {
       this.batches.set(type, mesh); scene.add(mesh);
     }
   }
+  setReducedVisibility(value: boolean): void {
+    this.reducedVisibility = value;
+    (this.batches.get('white')!.material as THREE.MeshBasicMaterial).color.setHex(value ? 0xfff5df : 0xffefc4);
+  }
   update(vehicles: readonly TrafficVehicle[], origin: number): void {
     for (const mesh of this.batches.values()) mesh.count = 0;
     for (let i = 0; i < Math.min(vehicles.length, MAX_TRAFFIC); i++) {
@@ -125,7 +130,7 @@ export class TrafficModels {
         mesh.setMatrixAt(mesh.count, this.matrix);
         if (p.type === 'paint' || p.type === 'cabin') mesh.setColorAt(mesh.count, this.color.set(p.color ?? vehicle.color));
         if (p.type === 'indicator') mesh.setColorAt(mesh.count, this.color.set(vehicle.indicatorOn && vehicle.indicator === Math.sign(p.position[0]) ? 0xffb020 : 0x704019));
-        if (p.type === 'red') mesh.setColorAt(mesh.count, this.color.set(vehicle.braking ? 0xff4032 : 0x9c241e));
+        if (p.type === 'red') mesh.setColorAt(mesh.count, this.color.set(vehicle.braking ? 0xff4032 : this.reducedVisibility ? 0xe52c23 : 0x9c241e));
         mesh.count++;
       }
     }

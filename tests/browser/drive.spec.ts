@@ -544,7 +544,7 @@ test('unified cockpit keeps instruments and controls in the three bottom zones',
           document.getElementById(`${name}-bank`)!.hidden = name !== bank;
           document.getElementById(`${name}-panel-tab`)!.setAttribute('aria-expanded', String(name === bank));
         }
-        for (const [id,message] of Object.entries({warning:'OUT OF FUEL · Brake to a stop for assistance',performance:'60 FPS · 65% scale · 48 vehicles','tilt-notice':'Tilt unavailable · use the wheel'})) { const el = document.getElementById(id)!; el.hidden = false; el.textContent = message; }
+        for (const [id,message] of Object.entries({'weather-status':'Darkness · Rain · wet road',warning:'OUT OF FUEL · Brake to a stop for assistance',performance:'60 FPS · 65% scale · 48 vehicles','tilt-notice':'Tilt unavailable · use the wheel'})) { const el = document.getElementById(id)!; el.hidden = false; el.textContent = message; }
         const visible = (el: Element) => el.getClientRects().length > 0;
         const issues: string[] = [];
         for (const el of document.querySelectorAll('.centre-console button,#wheel,#gas,#brake,#pause')) {
@@ -560,7 +560,7 @@ test('unified cockpit keeps instruments and controls in the three bottom zones',
         }
         if (innerWidth > innerHeight && centre.bottom < innerHeight - 12) issues.push('console not bottom aligned');
         if (document.querySelectorAll('.topbar button').length !== 1 || !document.querySelector('.topbar #pause')) issues.push('extra windscreen control');
-        for (const id of ['warning','performance','tilt-notice','dashboard-toggle','quick-bank']) if (!document.getElementById(id)!.closest('.centre-console')) issues.push(`outside centre console: ${id}`);
+        for (const id of ['weather-status','warning','performance','tilt-notice','dashboard-toggle','quick-bank']) if (!document.getElementById(id)!.closest('.centre-console')) issues.push(`outside centre console: ${id}`);
         const groups = [...document.querySelectorAll('.vehicle-tabs,.operation-panel,.equipment-panel,.cruise-panel,.quick-controls,.console-status,.fuel-console,.instrument-cluster,#wheel,#gas,#brake,.mirror-glass,#pause')].filter(visible);
         for (let i=0;i<groups.length;i++) for (let j=i+1;j<groups.length;j++) {
           const a=groups[i].getBoundingClientRect(), b=groups[j].getBoundingClientRect();
