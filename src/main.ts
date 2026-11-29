@@ -1,3 +1,6 @@
+import { detectOffences, OffenceLog, speedLimitAt, type DrivingSample } from './core/regulations.ts';
+import { ruralTrafficWarning } from './traffic/rural-warning.ts';
+import { ruralAt, ruralSignalPhase, ruralSignalStops, ruralCenter, villageSideStreet, villageSideSignalPhase } from './core/rural-road.ts';
 import { WalkingInput } from './input/walking.ts';
 import { distance as walkDistance, canExitCar, exitPoint, moveWalk, walkObstacles, walkSegment, type Obstacle } from './core/walking.ts';
 import { insideKiosk, nearbyProduct, type WalkPoint, type WalkPose } from './core/kiosk.ts';
@@ -186,15 +189,31 @@ async function boot(): Promise<void> {
   const equipmentStatus = element('equipment-status');
   const offset = () => roadOffset(car.body.translation().x, car.progress);
   const routeLabel = element('route-label');
+  const offences = new OffenceLog(), offenceEntries = element('offence-entries');
+  const roadLimit = element('road-limit');
+  const drivingSample = (): DrivingSample => ({progress:car.progress,offset:offset(),speed:car.telemetry.speed,time:traffic.time});
+  let displayedOffences = 0;
+  const updateOffences = () => {
+    if(displayedOffences===offences.total)return;
+    displayedOffences=offences.total;text(element('offence-count'),String(offences.total));
+    offenceEntries.replaceChildren(...offences.recent.map(event=>{
+      const row=document.createElement('div');
+      row.textContent=`${event.kind==='speeding'?`Speed camera: ${Math.round(event.speed)} / ${event.limit} km/h`:'Red-light violation'} · km ${(event.progress/1000).toFixed(2)}`;
+      return row;
+    }));
+  };
   const updateRoute = () => {
     const progress = car.progress, lateral = offset();
+    const limit = speedLimitAt(progress,lateral);
+    text(roadLimit,limit===null?'Speed limit: —':`Speed limit: ${limit} km/h`);
+    updateOffences();
     const bay = isForecourt(progress, lateral) && fuelBayAt(progress, car.body.translation().x);
     const availability = traffic.stations.availability(progress);
     const stationStatus = element('station-status');
     stationStatus.hidden = !availability || roadSurface(progress, lateral) !== 'service';
     if (availability) text(stationStatus, `Fuel bays: ${availability.free}/${availability.total} free${availability.waiting ? ' · car waiting' : ''} · Car parking ${availability.parkingFree}/6 · Trucks ${availability.truckFree}/2 · Workshop ${availability.repairFree}/2`);
     const repairBay = isForecourt(progress, lateral) && repairBayAt(progress, car.body.translation().x);
-    text(routeLabel, repairBay ? 'REPAIR' : bay ? 'PUMP' : isForecourt(progress, lateral) ? 'STATION' : roadSurface(progress, lateral) === 'service' ? 'SERVICE' : 'TRIP');
+    text(routeLabel, repairBay ? 'REPAIR' : bay ? 'PUMP' : isForecourt(progress, lateral) ? 'STATION' : roadSurface(progress, lateral) === 'service' ? 'SERVICE' : roadSurface(progress,lateral)==='rural' ? 'LANDSTR.' : 'TRIP');
     if (repairBay && (warning.hidden || car.telemetry.condition.disabled && !car.telemetry.fuel.empty && car.collisionTime <= 0)) {
       const status = car.workshopAccess.status;
       const hint = status === 'occupied' ? 'WORKSHOP BUSY · Choose another bay or wait' : status === 'ready' ? 'REPAIR · Pause for service' : status === 'park' ? 'REPAIR · Select P or apply parking brake' : status === 'engine' ? 'REPAIR · Switch off engine' : status === 'align' ? 'REPAIR · Align car with bay' : status === 'moving' ? 'REPAIR · Stop car' : '';
@@ -206,11 +225,33 @@ async function boot(): Promise<void> {
       if (hint) showWarning(hint);
     }
     if (availability && !bay && !repairBay && warning.hidden && roadSurface(progress,lateral)==='service') showWarning(availability.free ? `PUMPS ${availability.free}/${availability.total} · Free fuel bays` : 'PUMPS BUSY · Wait for a free bay');
+    const rural = roadSurface(progress,lateral)==='rural' ? ruralAt(progress) : undefined;
+    if(rural && warning.hidden){
+      const light=rural.signal;
+      const direction=car.body.linvel().z>1? -1:1;
+      const distance=light===undefined?Infinity:direction*(light-progress)-8;
+      const advisory=ruralTrafficWarning(progress,lateral,direction,rural,traffic.rural.vehicles);
+      const sideRoad=villageSideStreet(progress,rural)&&Math.abs(lateral-ruralCenter(progress,rural))>6;
+      if(sideRoad){
+        if(light!==undefined&&ruralSignalStops(villageSideSignalPhase(traffic.time,rural.id)))showWarning('RED LIGHT · Side street');
+        else if(light===undefined)showWarning('YIELD · Give way to main road traffic');
+        else if(car.telemetry.speed>35)showWarning('LIMIT 30 · Side street');
+      }
+      else if(traffic.village.blockedRoute===rural.id&&Math.abs(progress-rural.village)<90)showWarning('CROSS TRAFFIC · Junction occupied');
+      else if(distance>=-3&&distance<90&&ruralSignalStops(ruralSignalPhase(traffic.time,rural.id)))showWarning(`RED LIGHT · ${Math.max(0,Math.ceil(distance))} m · Stop at the line`);
+      else if(advisory?.startsWith('ONCOMING'))showWarning(advisory);
+      else if(limit!==null&&car.telemetry.speed>limit+5)showWarning(`LIMIT ${limit} · Slow down on Landstraße`);
+      else if(rural.roundabout!==undefined&&Math.abs(progress-rural.roundabout)<65)showWarning('ROUNDABOUT · Keep right · 30 km/h');
+      else if(advisory)showWarning(advisory);
+    }
     const incident = roadSurface(progress, lateral) === 'motorway' ? traffic.incidentAhead(progress) : undefined;
     if (incident && warning.hidden) {
       const lane = ['right', 'middle', 'left'][incident.lane];
       showWarning(`${incident.queued ? 'QUEUE' : 'BREAKDOWN'} · ${Math.ceil(incident.distance)} m to obstruction · ${lane} lane blocked · Slow down`);
     }
+    const latest=offences.recent[0];
+    if(latest&&traffic.time-latest.time<4&&(warning.hidden||warning.textContent?.startsWith('LIMIT ')))showWarning(latest.kind==='speeding'?`SPEED CAMERA · ${Math.round(latest.speed)} km/h in ${latest.limit} zone`:'RED LIGHT VIOLATION · Recorded');
+    if(warning.hidden&&limit!==null&&car.telemetry.speed>limit+5)showWarning(`LIMIT ${limit} · Slow down`);
   };
   let displayedEquipment = '';
   const updateEquipment = () => {
@@ -566,6 +607,7 @@ async function boot(): Promise<void> {
       let recovered = false;
       while (accumulator >= STEP) {
         const progress = car.progress, recovery = car.recoveryCount;
+        const beforeDrive = drivingSample();
         if (weather.precipitation === 'auto') { advanceWeather(conditions, STEP); car.setWeather(weather, conditions); }
         const weatherRisk = Math.max(conditions.intensity, conditions.wetness);
         traffic.step({ progress, offset: roadOffset(car.body.translation().x, progress), speed: walking?0:-car.body.linvel().z, signal: equipment.state.signal,walker:walking }, weatherRisk, conditions);
@@ -582,6 +624,7 @@ async function boot(): Promise<void> {
         throttle = controls.brake > 0 ? 0 : controls.throttle;
         const beforeSpeed = car.telemetry.speed;
         car.step(controls, vehicles);
+        if(car.recoveryCount===recovery)offences.record(detectOffences(beforeDrive,drivingSample()));
         if (clock.automatic) advanceClock(clock, STEP);
         if (clock.automatic || weather.precipitation === 'auto') clockVisualElapsed += STEP;
         if (car.collisionTime > 0 || car.recoveryCount !== recovery || !car.telemetry.operation.running || car.telemetry.condition.hot) cancelCruise();
@@ -603,7 +646,7 @@ async function boot(): Promise<void> {
         const sources = traffic.sampleScene(car.progress).map(vehicle => {
           const pose = trafficPose(vehicle, car.worldOrigin);
           return { id: vehicle.id, x: pose.x, z: pose.z, vx: -Math.sin(pose.yaw) * vehicle.speed, vz: -Math.cos(pose.yaw) * vehicle.speed,
-            speed: vehicle.speed, truck: vehicle.kind === 'truck', acceleration: vehicle.acceleration };
+            speed: vehicle.speed, truck: vehicle.kind === 'truck' || vehicle.kind === 'tractor', acceleration: vehicle.acceleration };
         });
         audio.update({ ...car.telemetry, throttle: car.telemetry.operation.running ? throttle : 0 }, { x: p.x, z: p.z, vx: v.x, vz: v.z, rightX: rightX / length, rightZ: rightZ / length }, sources, rainIntensity > 0, rainIntensity, conditions.wetness);
       }

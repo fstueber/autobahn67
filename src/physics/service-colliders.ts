@@ -1,3 +1,4 @@
+import { ruralRoutes, ruralBoxes } from '../core/rural-road.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { serviceArea, serviceAreaIds } from '../core/service-area.ts';
 
@@ -7,7 +8,7 @@ export class ServiceColliders {
   private readonly world: RAPIER.World;
   private readonly colliders: RAPIER.Collider[] = [];
   private readonly handles = new Set<number>();
-  private id: number | undefined;
+  private id: string | undefined;
   private origin = 0;
   private touching = false;
   constructor(world: RAPIER.World) { this.world = world; }
@@ -15,11 +16,15 @@ export class ServiceColliders {
   contains(collider: RAPIER.Collider): boolean { return this.handles.has(collider.handle); }
   clearContact(): void { this.touching = false; }
   sync(progress: number, origin: number): void {
-    const id = serviceAreaIds(progress - 100, progress + 100)[0];
+    const station = serviceAreaIds(progress - 100, progress + 100)[0];
+    // Stream village buildings and islands in 160 m cells, with generous margins.
+    const cell = Math.floor(progress/160);
+    const rural = ruralRoutes(cell*160-100,(cell+1)*160+100);
+    const id = `${station ?? "none"}:${rural.length ? cell : "none"}`;
     if (id !== this.id) {
       for (const c of this.colliders) this.world.removeCollider(c, true);
       this.colliders.length = 0; this.handles.clear(); this.touching = false; this.id = id;
-      if (id !== undefined) for (const b of serviceArea(id).boxes) {
+      for (const b of [...(station===undefined?[]:serviceArea(station).boxes), ...rural.flatMap(r=>ruralBoxes(r).filter(b=>b.progress>=cell*160-100 && b.progress<=(cell+1)*160+100))]) {
         if (!b.solid) continue;
         const c = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.width / 2, b.height / 2, b.length / 2)
           .setTranslation(b.x, b.y, origin - b.progress)

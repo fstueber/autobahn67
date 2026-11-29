@@ -104,12 +104,12 @@ export class DrivingScene {
         lamp.target.position.copy(this.position).add(this.lampOffset.set(i === 0 ? -.65 : .65, this.beam === 'high' ? -.3 : -.9, this.beam === 'high' ? -75 : -28).applyQuaternion(this.rotation));
       }
     }
-    this.highway.update(car.progress, car.worldOrigin);
+    this.highway.update(car.progress, car.worldOrigin, this.traffic.time);
     const vehicles = this.traffic.sampleScene(car.progress);
     this.trafficCount = vehicles.length;
     const parked:TrafficVehicle = {id:'player-parked',kind:'sedan',direction:1,lane:0,progress:car.progress,offset:roadOffset(p.x,car.progress),poseYaw:this.yaw.y,speed:0,color:0x567e9b,profile:{desiredSpeed:1,acceleration:1,comfortableBraking:2,headway:2,minimumGap:2,emergencyBraking:6},acceleration:0,braking:false};
     this.trafficModels.update(this.walking?[parked,...vehicles]:vehicles, car.worldOrigin);
-    this.people.update(this.traffic.stations.pedestrians,car.worldOrigin);
+    this.people.update([...this.traffic.stations.pedestrians,...this.traffic.village.pedestrians],car.worldOrigin);
     const junction=junctionAt(eyeProgress);this.shopLight.visible=!!junction && Math.abs(eyeProgress-junction.serviceStart-160)<45;
     if(junction&&this.shopLight.visible){const shop=kioskPoint(junction.id,0,0);this.shopLight.position.set(shop.x,3.8,car.worldOrigin-shop.progress);}
     this.wetRoad.update(vehicles, car.progress, car.worldOrigin, dt, this.performance.scale, this.weather.night, this.weather.wetness > 0, this.darkness, this.weather.wetness);

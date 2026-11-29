@@ -51,7 +51,7 @@ export class Car {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = STEP;
     // All rendered road segments share the same flat ground in this milestone.
-    this.world.createCollider(RAPIER.ColliderDesc.cuboid(300, 0.5, 100000).setTranslation(0, -0.5, 0));
+    this.world.createCollider(RAPIER.ColliderDesc.cuboid(500, 0.5, 100000).setTranslation(0, -0.5, 0));
     this.body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.75, 0)
       .setCcdEnabled(true).setLinearDamping(0).setAngularDamping(0.7).setCanSleep(false));
     this.chassis = this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.88, 0.30, 1.85).setMass(VEHICLE_MASS).setRestitution(0), this.body);

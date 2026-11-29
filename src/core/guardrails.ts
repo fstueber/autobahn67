@@ -1,3 +1,4 @@
+import { ruralOpening } from './rural-road.ts';
 import { outerRailOffset, separatedAt, serviceSection } from './road-network.ts';
 import { OPPOSITE_CENTER, ROAD_HALF, roadCenter, roadSlope } from './driving.ts';
 
@@ -21,6 +22,7 @@ export function guardrailSpans(index: number): RailSpan[] {
   const start = index * ROAD_SAMPLE, end = start + ROAD_SAMPLE;
   const [median, main, opposite] = GUARDRAIL_OFFSETS;
   const spans = [ { left: median, right: median }, { left: outerRailOffset(start), right: outerRailOffset(end) }, { left: opposite, right: opposite } ];
+  if (ruralOpening(start) || ruralOpening(end)) spans.splice(1, 1);
   if (separatedAt(start) && separatedAt(end)) {
     spans.push({ left: main, right: main }, { left: serviceSection(start)!.left - .5, right: serviceSection(end)!.left - .5 });
   }

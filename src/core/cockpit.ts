@@ -15,7 +15,7 @@ export function compactWarning(message: string): string {
     'Stop the car first': 'STOP CAR',
     'Select P or N first': 'SELECT P/N',
   };
-  const incident = /^(QUEUE|BREAKDOWN) · (\d+) m to obstruction/.exec(message);
+  const incident = /^(QUEUE|BREAKDOWN|ONCOMING|TRACTOR) · (\d+) m(?: to obstruction| ·)/.exec(message);
   if (incident) return `${incident[1]} ${incident[2]}m`;
   return labels[message] ?? message.split(' · ')[0];
 }

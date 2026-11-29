@@ -87,6 +87,8 @@ button:disabled { cursor: default; opacity: .65; }
 .warning,.performance,.tilt-notice,.weather-status,#station-status { font-size: 11px; line-height: 1.25; overflow-wrap: anywhere; padding: 3px 5px; border-radius: 4px; background: #1c2933; color: #d2e0e7; }
 .warning,.tilt-notice { color: #ffe7b8; background: #422c18; }
 .vehicle-readings { min-width: 0; border-top: 1px solid #46535e; }
+.console-status #road-limit { font-size: 12px; color: #afc7d5; }
+#offence-entries { display: grid; gap: 6px; padding: 4px 6px 8px; font-size: 12px; color: #afc7d5; font-variant-numeric: tabular-nums; }
 .vehicle-readings summary { min-height: 44px; padding: 13px 4px; font-size: 12px; cursor: pointer; }
 .reading-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding: 4px; font-size: 12px; color: #afc7d5; font-variant-numeric: tabular-nums; }
 .equipment-status { display: flex; gap: 8px; color: #82949f; }

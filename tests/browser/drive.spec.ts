@@ -27,7 +27,7 @@ test('served production build contains the minimal cockpit', async ({ request })
   const response = await request.get('/');
   expect(response.ok()).toBe(true);
   const html = await response.text();
-  for (const id of ['quick-left', 'quick-right', 'more', 'more-panel', 'quick-panel-tab', 'service-panel-tab', 'station-status']) {
+  for (const id of ['quick-left', 'quick-right', 'more', 'more-panel', 'quick-panel-tab', 'service-panel-tab', 'station-status', 'road-limit', 'offence-log', 'offence-count', 'offence-entries']) {
     expect(html, `Missing ${id}: rebuild dist from the minimal cockpit source`).toContain(`id="${id}"`);
   }
   expect(html).toContain('aria-label="Settings and pause"');
@@ -692,4 +692,14 @@ test('settings and Service open the pause dialog; recovery lives inside it', asy
   await expect(page.locator('#reset')).toBeVisible();
   await page.locator('#reset').click();
   await expect(page.locator('#speed')).toHaveText('0');
+});
+
+
+test('More exposes the current road restriction and an initially empty offence journal', async ({ page }) => {
+  await startControlScenario(page);
+  await openMore(page);
+  await expect(page.locator('#road-limit')).toHaveText('Speed limit: —');
+  await page.locator('#offence-log summary').click();
+  await expect(page.locator('#offence-count')).toHaveText('0');
+  await expect(page.locator('#offence-entries')).toHaveText('No recorded offences.');
 });

@@ -1,3 +1,4 @@
+import { ruralAt, ruralBands, ruralPaved, ruralCenter, VILLAGE_SIDE_REACH } from './rural-road.ts';
 import { ROAD_HALF, SHOULDER_WIDTH, OPPOSITE_CENTER } from './driving.ts';
 
 /** A deterministic, connected motorway/service-road network in global progress
@@ -56,15 +57,18 @@ export function isForecourt(progress: number, offset: number): boolean {
 }
 /** Recovery must not teleport a driver legitimately using the wider forecourt. */
 export function outsideRecoveryBounds(progress: number, offset: number): boolean {
+  const rural = ruralAt(progress);
+  if (rural) { const [left,right]=ruralBands(progress,rural); if(offset>=left[0]-22&&offset<=right[1]+22)return false; if(Math.abs(progress-rural.village)<=12&&Math.abs(offset-ruralCenter(progress,rural))<=VILLAGE_SIDE_REACH+8)return false; }
   return offset < -45 || offset > Math.max(45, outerRailOffset(progress) + 5);
 }
 /** Classify the actual paved surfaces, including the shoulder, ramps and the
  * other carriageway. Grass between the separated roads is not paved. */
-export function roadSurface(progress: number, offset: number): 'motorway' | 'opposite' | 'service' | 'grass' {
+export function roadSurface(progress: number, offset: number): 'motorway' | 'opposite' | 'service' | 'rural' | 'grass' {
   if (offset >= -ROAD_HALF - 1 && offset <= ROAD_HALF + SHOULDER_WIDTH) return 'motorway';
   if (offset >= OPPOSITE_CENTER - ROAD_HALF - 1 && offset <= OPPOSITE_CENTER + ROAD_HALF + 3) return 'opposite';
   const section = serviceSection(progress);
   if (section && offset >= section.left && offset <= servicePavedRight(progress)!) return 'service';
+  if (ruralPaved(progress,offset)) return 'rural';
   return 'grass';
 }
 /** Outer rail remains continuous, following the ramp and service road. */

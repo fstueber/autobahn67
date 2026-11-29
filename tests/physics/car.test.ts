@@ -1,10 +1,11 @@
 import { serviceArea, STATION_MAX_SOLIDS } from '../../src/core/service-area.ts';
 import { junction, serviceSection } from '../../src/core/road-network.ts';
+import { ruralRoute } from '../../src/core/rural-road.ts';
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Car, initializePhysics } from '../../src/physics/car.ts';
 import { MAX_SPEED, roadCenter, roadOffset, roadSlope, STEP } from '../../src/core/driving.ts';
-import { GUARDRAIL_OFFSETS, GUARDRAIL_MAX_COLLIDERS, roadX } from '../../src/core/guardrails.ts';
+import { GUARDRAIL_OFFSETS, GUARDRAIL_MAX_COLLIDERS, guardrailSpans, guardrailWindow, roadX } from '../../src/core/guardrails.ts';
 import { Traffic, VEHICLE_LENGTH } from '../../src/traffic/traffic.ts';
 import type { Controls } from '../../src/core/driving.ts';
 
@@ -208,6 +209,22 @@ test('parking brake holds even in drive and remains engaged after recovery', () 
   advance(car, 3, gas); assert.ok(car.telemetry.speed > 10);
 }));
 
+// Openings and separated service roads change the number of rails per sample.
+function assertGuardrailCount(car: Car, streamedProgress: number): void {
+  const { first, last } = guardrailWindow(streamedProgress);
+  let expected = 0;
+  for (let i = first; i <= last; i++) expected += guardrailSpans(i).length;
+  assert.ok(expected <= GUARDRAIL_MAX_COLLIDERS);
+  assert.equal(car.guardrailColliderCount, expected, `guardrails at ${streamedProgress} m`);
+}
+
+function stepAndCheckGuardrails(car: Car): void {
+  const progress = car.progress, origin = car.worldOrigin;
+  car.step(neutral);
+  // Streaming normally happens before stepping, and again after an origin shift.
+  assertGuardrailCount(car, car.worldOrigin === origin ? progress : car.progress);
+}
+
 // Test actual rigid-body contacts independently of steering calibration. The
 // car is placed inside each rail and given a velocity directed through it.
 test('solid guardrails stop high-speed impacts on all three barriers, including chunk seams', () => {
@@ -220,7 +237,7 @@ test('solid guardrails stop high-speed impacts on all three barriers, including 
       car.body.setLinvel({ x: side * MAX_SPEED, y: 0, z: 0 }, true);
       let hit = false;
       for (let i = 0; i < 30; i++) {
-        car.step(neutral);
+        stepAndCheckGuardrails(car);
         hit ||= car.guardrailContact || car.collisionTime > 0;
         const p = car.body.translation();
         assert.ok(side * (p.x - roadX(car.progress, rail)) < .05, `crossed rail ${rail} at ${s}`);
@@ -228,20 +245,21 @@ test('solid guardrails stop high-speed impacts on all three barriers, including 
         assert.equal(car.recoveryCount, 0, 'collision must not teleport the player');
       }
       assert.ok(hit, `no guardrail contact at ${s}, rail ${rail}`);
-      assert.ok(car.guardrailColliderCount <= GUARDRAIL_MAX_COLLIDERS && car.guardrailColliderCount >= 123);
     });
   }
 });
 
 test('guardrail streaming remains bounded after long travel, reversal and recovery', () => withCar(car => {
-  for (const s of [2049, 10000, -10000, 0]) {
+  const rural = ruralRoute(0), previous = ruralRoute(-3);
+  for (const s of [2049, 10000, -10000, rural.exit + 60, rural.merge - 60,
+    previous.exit + 60, previous.merge - 60, junction(0).serviceStart + 80, 0]) {
     car.body.setTranslation({ x: roadX(s, 0), y: .65, z: car.worldOrigin - s }, true);
     car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-    car.step(neutral); car.step(neutral);
-    assert.ok(car.guardrailColliderCount <= GUARDRAIL_MAX_COLLIDERS && car.guardrailColliderCount >= 123);
+    stepAndCheckGuardrails(car); stepAndCheckGuardrails(car);
     assert.equal(car.guardrailContact, false);
+    const recoveryProgress = car.progress;
     car.reset();
-    assert.ok(car.guardrailColliderCount <= GUARDRAIL_MAX_COLLIDERS && car.guardrailColliderCount >= 123);
+    assertGuardrailCount(car, recoveryProgress);
   }
 }));
 

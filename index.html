@@ -89,6 +89,7 @@
           <button type="button" id="service-panel-tab" aria-label="Service and roadside assistance">Service</button>
         </div>
         <div class="console-status" aria-label="Vehicle messages">
+          <div id="road-limit" aria-label="Current speed restriction">Speed limit: —</div>
           <span id="cruise-status" aria-label="Cruise control standby">CC —</span>
           <div id="station-status" hidden aria-label="Service area availability"></div>
           <div id="weather-status" class="weather-status" hidden aria-label="Driving conditions">Daylight · Clear · dry road</div>
@@ -96,6 +97,7 @@
           <div id="tilt-notice" class="tilt-notice" hidden role="status">Tilt unavailable · use the wheel</div>
           <div id="warning" class="warning" role="status" hidden>OFF ROAD · Slow down or return to the road</div>
         </div>
+        <details class="vehicle-readings" id="offence-log"><summary>Driving offences (<span id="offence-count">0</span>)</summary><div id="offence-entries">No recorded offences.</div></details>
         <details class="vehicle-readings" id="vehicle-readings">
           <summary>Vehicle information</summary>
           <div class="reading-grid">
@@ -115,7 +117,7 @@
     </section>
     <section id="walk-paused" class="overlay" aria-label="Walking paused" hidden><div class="menu"><h2>Taking a break</h2><p>Return to your car to continue driving.</p><button id="walk-resume">Resume walking</button></div></section>
     <section class="overlay" id="overlay" aria-label="Game menu">
-      <div class="menu"><div class="eyebrow">DRIVING EXPERIENCE / VERSION 0.4.14 · BACKGROUND MUSIC</div><h1 id="menu-title">The road<br/>is yours<span>.</span></h1><p id="menu-text">Three lanes. Overtaking traffic. Check your mirrors, manage your fuel and maintain your car at service areas.</p><button id="start" type="button" disabled>Preparing your car…</button><button id="reset" type="button" hidden aria-label="Return to road" title="Return to road">Return to road</button><button id="assistance" type="button" hidden>Roadside assistance · +5 L</button><button id="repair" type="button" hidden>Emergency repair</button><section id="pump-panel" class="pump-panel" hidden aria-labelledby="pump-title">
+      <div class="menu"><div class="eyebrow">DRIVING EXPERIENCE / VERSION 0.4.18 · TRAFFIC REGULATIONS</div><h1 id="menu-title">The road<br/>is yours<span>.</span></h1><p id="menu-text">Explore the Autobahn and scenic Landstraße routes. Check your mirrors, manage your fuel and visit service areas.</p><button id="start" type="button" disabled>Preparing your car…</button><button id="reset" type="button" hidden aria-label="Return to road" title="Return to road">Return to road</button><button id="assistance" type="button" hidden>Roadside assistance · +5 L</button><button id="repair" type="button" hidden>Emergency repair</button><section id="pump-panel" class="pump-panel" hidden aria-labelledby="pump-title">
           <h2 id="pump-title">Petrol pump</h2><p id="pump-message" role="status"></p>
           <div id="pump-controls" hidden><div class="pump-meters"><div><small>DELIVERED</small><strong><span id="pump-delivered">0.00</span> L</strong></div><div><small>TANK</small><strong><span id="pump-tank">12.0</span> / 50 L</strong></div></div>
           <progress id="pump-progress" max="1" value="0" aria-label="Refuelling progress"></progress>

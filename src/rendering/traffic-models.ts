@@ -60,7 +60,28 @@ function truck(): Part[] {
     ...[-6.2, -3.9, 3.9, 5.0, 6.1].flatMap(z => wheels(1.08, .51, z, .51, .31)),
   ];
 }
-const MODELS: Record<VehicleKind, Part[]> = { sedan: passenger(false), hatchback: passenger(true), truck: truck() };
+/** Agricultural tractor: short bonnet, tall glazed cab and oversized rear tyres. */
+function tractor(): Part[] {
+  return [
+    part('shadow', 0, .038, 0, 2.6, 1, 4.8),
+    part('trim', 0, .76, 0, 1.65, .40, 4.5),
+    part('paint', 0, 1.25, -1.28, 1.5, .9, 2.12),
+    part('paint', 0, 1.13, .78, 1.7, .65, 1.72),
+    part('glass', 0, 2.06, .60, 1.55, 1.24, 1.65),
+    part('cabin', 0, 2.76, .60, 1.82, .18, 1.90),
+    part('trim', .63, 2.0, -1.35, .10, 1.6, .10),
+    part('plate', 0, 1.1, 2.23, .4, .12, .04),
+    ...[-1, 1].flatMap(side => [
+      part('paint', side * .94, 1.55, 1.25, .58, .17, 1.65),
+      part('red', side * .92, 1.35, 2.04, .23, .16, .08),
+      part('white', side * .57, 1.30, -2.37, .23, .16, .06),
+      part('indicator', side * .97, 1.70, 2.04, .16, .14, .06),
+      part('indicator', side * .70, 1.43, -2.38, .13, .14, .05),
+    ]),
+    ...wheels(.96, .76, 1.25, .76, .56), ...wheels(.89, .46, -1.45, .46, .35),
+  ];
+}
+const MODELS: Record<VehicleKind, Part[]> = { sedan: passenger(false), hatchback: passenger(true), truck: truck(), tractor: tractor() };
 
 /** A tapered passenger window volume instead of a completely rectangular cabin. */
 function glassGeometry(): THREE.BufferGeometry {

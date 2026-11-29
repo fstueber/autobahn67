@@ -151,3 +151,12 @@ test('a player straddling a lane line is considered an obstacle by both adjacent
     assert.ok(candidates.some(v => v.acceleration < b.sample(150).find(w => w.id === v.id)!.acceleration));
   }
 });
+
+test('new motorway vehicles inside a posted 120 km/h zone start within its limit',()=>{
+  const traffic=new Traffic(2026,false);
+  traffic.step({progress:2650,offset:LANE_WIDTH,speed:33});
+  const limited=traffic.activeVehicles().filter(v=>v.direction===1&&v.progress>=2451&&v.progress<2849);
+  assert.ok(limited.length>0);
+  assert.ok(limited.every(v=>v.speed<=120/3.6+1e-8));
+  assert.ok(limited.some(v=>v.profile.desiredSpeed>120/3.6));
+});

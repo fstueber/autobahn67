@@ -1,3 +1,5 @@
+import { regulationSigns, speedCameras, type Limit } from '../core/regulations.ts';
+import { ruralAt, ruralRoutes, ruralBands, ruralCenter, ruralHalf, ruralOpening, ruralPassingAllowed, ruralBoxes, ruralSignalPhase, villageSideSignalPhase, villageSideStreet, villageParking, villagePavement, VILLAGE_SIDE_REACH, VILLAGE_PAVEMENT_INNER, VILLAGE_PAVEMENT_OUTER, ROUND_OUTER, RURAL_RAMP } from '../core/rural-road.ts';
 import { mixColor } from '../core/day-night.ts';
 import type { WeatherProfile } from '../core/weather.ts';
 import { addServiceModels } from '../rendering/service-models.ts';
@@ -8,7 +10,7 @@ import { CHUNK_LENGTH as LENGTH, DELINEATOR_SPACING, gridPositions, roadsideSign
 import { guardrailSpans, GUARDRAIL_BOTTOM, GUARDRAIL_TOP, ROAD_SAMPLE as SAMPLE, roadX } from '../core/guardrails.ts';
 import { networkSigns, outerRailOffset, serviceSection, servicePavedRight, separatedAt } from '../core/road-network.ts';
 import type { SignKind } from '../core/scenery.ts';
-import { signTexture, surfaceTexture } from '../rendering/environment.ts';
+import { signTexture, surfaceTexture, villageLabel, regulationTexture } from '../rendering/environment.ts';
 const grass = new THREE.MeshLambertMaterial({ color: 0xffffff });
 const verge = new THREE.MeshLambertMaterial({ color: 0x7c8b68 });
 const asphalt = new THREE.MeshPhongMaterial({ color: 0xb4b4b4, specular: 0x000000, shininess: 18 });
@@ -23,6 +25,20 @@ const postGeometry = new THREE.BoxGeometry(0.13, 0.85, 0.13);
 const postMaterial = new THREE.MeshLambertMaterial({ color: 0x7e8c90 });
 const hillGeometry = new THREE.SphereGeometry(1, 12, 7);
 const hillMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff });
+const fieldMaterial = new THREE.MeshLambertMaterial({color:0xa5a15e});
+const pavementMaterial = new THREE.MeshLambertMaterial({color:0xb9b7ad});
+const villageBox = new THREE.BoxGeometry(1,1,1);
+const villageMaterial = new THREE.MeshLambertMaterial({color:0xffffff});
+const lightCase = new THREE.MeshLambertMaterial({color:0x202526});
+const signalLampGeometry = new THREE.SphereGeometry(.14, 8, 6);
+const signalOn = [0xff3030,0xffc01c,0x42ff69].map(color=>new THREE.MeshBasicMaterial({color}));
+const bakerySignGeometry=new THREE.PlaneGeometry(3.95,.63);
+const villageSignGeometry=new THREE.PlaneGeometry(.75,.75);
+const regulationGeometry = new THREE.PlaneGeometry(1.05,1.05);
+const cameraLensGeometry = new THREE.CircleGeometry(.105,12);
+const cameraBodyMaterial = new THREE.MeshLambertMaterial({color:0x9ba4a8});
+const cameraLensMaterial = new THREE.MeshBasicMaterial({color:0x26333a});
+const signalOff = new THREE.MeshLambertMaterial({color:0x252b26});
 const dummy = new THREE.Object3D();
 const crownGeometry = new THREE.IcosahedronGeometry(1, 1);
 const delineatorGeometry = new THREE.BoxGeometry(0.13, 1, 0.18);
@@ -74,10 +90,13 @@ function instance(mesh: THREE.InstancedMesh, index: number, x: number, y: number
 /** Streams a bounded set of road chunks; neighbouring chunks share identical boundary samples. */
 export class Highway {
   private readonly chunks = new Map<number, THREE.Group>();
+  private readonly regulationMaterials = new Map<Limit|null,THREE.MeshBasicMaterial>();
   private readonly signs: Record<SignKind, THREE.MeshBasicMaterial>;
   private readonly scene: THREE.Scene;
+  private readonly villageLabels: Record<'bakery'|'bus'|'yield',THREE.MeshBasicMaterial>;
   constructor(scene: THREE.Scene) {
     this.scene = scene;
+    this.villageLabels={bakery:new THREE.MeshBasicMaterial({map:villageLabel('bakery')}),bus:new THREE.MeshBasicMaterial({map:villageLabel('bus'),transparent:true}),yield:new THREE.MeshBasicMaterial({map:villageLabel('yield'),transparent:true})};
     grass.map = surfaceTexture('grass');
     asphalt.map = shoulder.map = surfaceTexture('asphalt');
     this.signs = {
@@ -86,7 +105,14 @@ export class Highway {
       exit: new THREE.MeshBasicMaterial({ map: signTexture('exit') }),
       'exit-now': new THREE.MeshBasicMaterial({ map: signTexture('exit-now') }),
       service: new THREE.MeshBasicMaterial({ map: signTexture('service') }),
-      merge: new THREE.MeshBasicMaterial({ map: signTexture('merge') })
+      merge: new THREE.MeshBasicMaterial({ map: signTexture('merge') }),
+      'rural-exit': new THREE.MeshBasicMaterial({ map: signTexture('rural-exit') }),
+      'rural-now': new THREE.MeshBasicMaterial({ map: signTexture('rural-now') }),
+      'rural-return': new THREE.MeshBasicMaterial({ map: signTexture('rural-return') }),
+      'village': new THREE.MeshBasicMaterial({ map: signTexture('village') }),
+      'village-end': new THREE.MeshBasicMaterial({ map: signTexture('village-end') }),
+      'roundabout': new THREE.MeshBasicMaterial({ map: signTexture('roundabout') }),
+      'signal-ahead': new THREE.MeshBasicMaterial({ map: signTexture('signal-ahead') })
     };
   }
   setWeather(profile: WeatherProfile, light = Number(!profile.night)): void {
@@ -95,9 +121,9 @@ export class Highway {
     asphalt.specular.setHex(specular); shoulder.specular.setHex(specular);
     asphalt.shininess = shoulder.shininess = 18 + 30 * profile.wetness;
     white.color.setHex(profile.markingColor);
-    for (const sign of Object.values(this.signs)) sign.color.setHex(mixColor(0xa4a9b4, 0xffffff, light));
+    for (const sign of [...Object.values(this.signs), ...this.regulationMaterials.values()]) sign.color.setHex(mixColor(0xa4a9b4, 0xffffff, light));
   }
-  update(progress: number, origin: number): void {
+  update(progress: number, origin: number, time = 0): void {
     const current = Math.floor(progress / LENGTH);
     for (const [index, group] of this.chunks) {
       if (index < current - 2 || index > current + 5) {
@@ -111,6 +137,11 @@ export class Highway {
       let group = this.chunks.get(index);
       if (!group) { group = this.create(index); this.chunks.set(index, group); this.scene.add(group); }
       group.position.z = origin - index * LENGTH;
+      const signals = group.userData.ruralSignals as {id:number;lamps:THREE.Mesh[];side?:boolean}[] | undefined;
+      for (const signal of signals ?? []) {
+        const phase=signal.side?villageSideSignalPhase(time,signal.id):ruralSignalPhase(time,signal.id);
+        signal.lamps.forEach((lamp,i)=>{lamp.material=(i===0&&(phase==='red'||phase==='red-amber')||i===1&&(phase==='amber'||phase==='red-amber')||i===2&&phase==='green')?signalOn[i]:signalOff;});
+      }
     }
   }
   private create(index: number): THREE.Group {
@@ -120,7 +151,7 @@ export class Highway {
     const strip = (mat: THREE.Material, l: number, r: number, y: number) => {
       const s = new Strip(start); s.add(start, end, l, r, y); group.add(s.mesh(mat));
     };
-    strip(grass, -230, 230, -0.025);
+    strip(grass, -230, 320, -0.025);
     strip(verge, -44, 15, 0.001);
     for (const center of [0, otherCenter]) {
       strip(shoulder, center - ROAD_HALF - 1, center + ROAD_HALF + 3, 0.015);
@@ -144,11 +175,55 @@ export class Highway {
       }
     }
     if (hasBranch) group.add(branch.mesh(asphalt));
+    // Rural strips use a finer grid at the circular island and meet at the
+    // centre line elsewhere. Geometry and surface classification share bands.
+    const ruralStrip = new Strip(start), ruralMarks = new Strip(start), fields = new Strip(start), pavements = new Strip(start);
+    let hasRural=false,hasFields=false,hasPavement=false;
+    for(let s=start;s<end;s+=1){
+      const r=ruralAt(s), next=ruralAt(s+1);if(!r||!next||r.id!==next.id)continue;
+      hasRural=true;const a=ruralBands(s,r), b=ruralBands(s+1,r);
+      for(let i=0;i<2;i++)ruralStrip.add(s,s+1,a[i][0],a[i][1],.028,.028,b[i][0],b[i][1]);
+      if(!villageSideStreet(s+.5,r))for(const edge of [0,1]){const x=a[edge][edge], y=b[edge][edge];ruralMarks.add(s,s+1,x+(edge===0?.08:-.20),x+(edge===0?.20:-.08),.036,.036,y+(edge===0?.08:-.20),y+(edge===0?.20:-.08));}
+      const c=ruralCenter(s,r),d=ruralCenter(s+1,r), ring=r.roundabout!==undefined&&Math.abs(s-r.roundabout)<ROUND_OUTER+4;
+      if(!ring&&!ruralOpening(s)&&!villageSideStreet(s+.5,r)&&(!ruralPassingAllowed(s,r)||((s%10+10)%10<4)))ruralMarks.add(s,s+1,c-.07,c+.07,.037,.037,d-.07,d+.07);
+      if(villageSideStreet(s+.5,r)) {
+        ruralStrip.add(s,s+1,c-VILLAGE_SIDE_REACH,c-4,.028,.028,d-VILLAGE_SIDE_REACH,d-4);
+        ruralStrip.add(s,s+1,c+4,c+VILLAGE_SIDE_REACH,.028,.028,d+4,d+VILLAGE_SIDE_REACH);
+        // Centre marking along both transverse approaches, not across junction.
+        if(s===r.village)for(const side of [-1,1])ruralMarks.add(s,s+.12,c+Math.min(side*6,side*VILLAGE_SIDE_REACH),c+Math.max(side*6,side*VILLAGE_SIDE_REACH),.037);
+        // Transverse stop/yield line, on each incoming lane.
+        if(r.signal!==undefined){const side=s<r.village?-1:1;
+          ruralMarks.add(s,s+1,c+side*8.2-.18,c+side*8.2+.18,.038,.038,d+side*8.2-.18,d+side*8.2+.18);
+        }
+      }
+      if(villagePavement(s+.5,r)) {
+        hasPavement=true;
+        for(const side of [-1,1]){
+          const l=Math.min(side*VILLAGE_PAVEMENT_INNER,side*VILLAGE_PAVEMENT_OUTER),h=Math.max(side*VILLAGE_PAVEMENT_INNER,side*VILLAGE_PAVEMENT_OUTER);
+          pavements.add(s,s+1,c+l,c+h,.041,.041,d+l,d+h);
+          if(villageParking(s+.5,r,side)){
+            const a=Math.min(side*VILLAGE_PAVEMENT_OUTER,side*9),b=Math.max(side*VILLAGE_PAVEMENT_OUTER,side*9);
+            ruralStrip.add(s,s+1,c+a,c+b,.028,.028,d+a,d+b);
+            const outer=side*9;
+            ruralMarks.add(s,s+1,c+outer-.07,c+outer+.07,.036,.036,d+outer-.07,d+outer+.07);
+          }
+        }
+      }
+      if(r.signal!==undefined){
+        // Stop lines on both approaches and zebra stripes at the crossing.
+        if(s===r.signal-8||s===r.signal+7)ruralMarks.add(s,s+1,s<r.signal?c:c-ruralHalf(s,r),s<r.signal?c+ruralHalf(s,r):c,.038);
+        if(s>=r.signal+4&&s<r.signal+7&&s%2===0)for(let o=-3.4;o<3.4;o+=1.1)ruralMarks.add(s,s+1,c+o,c+o+.55,.038);
+      }
+      if(Math.min(s-r.exit,r.merge-s)>RURAL_RAMP+30&&Math.abs(s-r.village)>240&&(!r.roundabout||Math.abs(s-r.roundabout)>55)&&Math.floor((s-r.exit)/320)%2===0){fields.add(s,s+1,c+12,c+55,.002,.002,d+12,d+55);hasFields=true;}
+    }
+    if(hasRural)group.add(ruralStrip.mesh(asphalt),ruralMarks.mesh(white));
+    if(hasFields)group.add(fields.mesh(fieldMaterial));
+    if(hasPavement)group.add(pavements.mesh(pavementMaterial));
     for (const center of [0, otherCenter]) {
       for (const edge of [-ROAD_HALF, ROAD_HALF]) {
         if (center === 0 && edge > 0) {
           for (let s = start; s < end; s += SAMPLE) {
-            const opening = !!serviceSection(s + SAMPLE / 2) && !separatedAt(s + SAMPLE / 2);
+            const opening = (!!serviceSection(s + SAMPLE / 2) && !separatedAt(s + SAMPLE / 2)) || ruralOpening(s+SAMPLE/2);
             if (!opening || Math.floor(s / SAMPLE) % 2 === 0) markings.add(s, s + SAMPLE, edge - .075, edge + .075, .036);
           }
         } else markings.add(start, end, center + edge - .075, center + edge + .075, .032);
@@ -187,6 +262,55 @@ export class Highway {
     group.add(delineators, reflectors);
     const kind = roadsideSign(index);
     const signs: { progress: number; offset: number; kind: SignKind }[] = networkSigns(start, end);
+    for(const r of ruralRoutes(start-220,end+220)){
+      const entries: {progress:number;offset:number;kind:SignKind}[]=[
+        {progress:r.exit-200,offset:ROAD_HALF+7.8,kind:'rural-exit'},
+        {progress:r.exit+28,offset:ruralCenter(r.exit+28,r)+ruralHalf(r.exit+28,r)+5,kind:'rural-now'},
+        {progress:r.merge-RURAL_RAMP-90,offset:ruralCenter(r.merge-RURAL_RAMP-90,r)+8,kind:'rural-return'},
+        {progress:r.village-200,offset:ruralCenter(r.village-200,r)+8,kind:'village'},
+        {progress:r.village+200,offset:ruralCenter(r.village+200,r)+8,kind:'village-end'}];
+      if(r.roundabout!==undefined)entries.push({progress:r.roundabout-65,offset:ruralCenter(r.roundabout-65,r)+8,kind:'roundabout'});
+      if(r.signal!==undefined)entries.push({progress:r.signal-50,offset:ruralCenter(r.signal-50,r)+8,kind:'signal-ahead'});
+      signs.push(...entries.filter(s=>s.progress>=start&&s.progress<end));
+      const boxes=ruralBoxes(r).filter(b=>b.progress>=start&&b.progress<end);
+      if(boxes.length){const models=new THREE.InstancedMesh(villageBox,villageMaterial,boxes.length);boxes.forEach((b,i)=>{instance(models,i,b.x,b.y,start-b.progress,b.width,b.height,b.length,b.yaw);models.setColorAt(i,new THREE.Color(b.color));});group.add(models);}
+      for(const b of boxes.filter(b=>b.id.includes(':bakery-sign:'))){
+        const board=new THREE.Mesh(bakerySignGeometry,this.villageLabels.bakery);
+        board.position.set(b.x-.07*Math.cos(b.yaw),b.y,start-b.progress+.07*Math.sin(b.yaw));board.rotation.y=b.yaw-Math.PI/2;group.add(board);
+      }
+      const bus=r.village+76;
+      const localSign=(p:number,offset:number,yaw:number,kind:'bus'|'yield')=>{
+        if(p<start||p>=end)return;
+        const sign=new THREE.Group();sign.position.set(roadX(p,offset),0,start-p);sign.rotation.y=yaw;
+        const pole=new THREE.Mesh(signPoleGeometry,postMaterial);pole.scale.y=.75;pole.position.y=1.31;sign.add(pole);
+        const board=new THREE.Mesh(villageSignGeometry,this.villageLabels[kind]);board.position.set(0,2.5,.09);sign.add(board);group.add(sign);
+      };
+      localSign(bus,ruralCenter(bus,r)+7,-Math.atan(roadSlope(bus)),'bus');
+      if(r.signal===undefined)for(const dir of [1,-1]){const p=r.village-dir*5;localSign(p,ruralCenter(p,r)-dir*9,-dir*Math.PI/2,'yield');}
+      if(r.signal!==undefined){for(const dir of [1,-1])for(const side of [false,true]){
+        const p=side?r.signal-dir*5:r.signal-dir*7;if(p<start||p>=end)continue;
+        const signal=new THREE.Group();signal.position.set(roadX(p,ruralCenter(p,r)+dir*(side?-9:ruralHalf(p,r)+1.2)),0,start-p);signal.rotation.y=side?-dir*Math.PI/2:-Math.atan(roadSlope(p))+(dir===-1?Math.PI:0);
+        const pole=new THREE.Mesh(signPoleGeometry,postMaterial);pole.position.y=1.75;signal.add(pole);
+        const housing=new THREE.Mesh(villageBox,lightCase);housing.scale.set(.48,1.12,.28);housing.position.y=3.05;signal.add(housing);
+        const lamps=signalOn.map((mat,i)=>{const lamp=new THREE.Mesh(signalLampGeometry,mat);lamp.position.set(0,3.4-i*.35,.17);signal.add(lamp);return lamp;});group.add(signal);
+        (group.userData.ruralSignals??=[]).push({id:r.id,lamps,side});
+      }}
+    }
+    for(const item of regulationSigns(start,end)) {
+      let material=this.regulationMaterials.get(item.limit);
+      if(!material){material=new THREE.MeshBasicMaterial({map:regulationTexture(item.limit),transparent:true});this.regulationMaterials.set(item.limit,material);}
+      const model=new THREE.Group();model.position.set(roadX(item.progress,item.offset),0,start-item.progress);
+      model.rotation.y=item.transverse?-item.direction*Math.PI/2:-Math.atan(roadSlope(item.progress))+(item.direction===-1?Math.PI:0);
+      const pole=new THREE.Mesh(signPoleGeometry,postMaterial);pole.scale.y=.72;pole.position.y=1.26;model.add(pole);
+      const board=new THREE.Mesh(regulationGeometry,material);board.position.set(0,2.55,.1);model.add(board);group.add(model);
+    }
+    for(const camera of speedCameras(start,end)) {
+      const model=new THREE.Group();model.position.set(roadX(camera.progress,camera.offset),0,start-camera.progress);
+      model.rotation.y=-Math.atan(roadSlope(camera.progress))+(camera.direction===-1?Math.PI:0);
+      const pole=new THREE.Mesh(signPoleGeometry,postMaterial);pole.scale.y=.85;pole.position.y=1.49;model.add(pole);
+      const housing=new THREE.Mesh(villageBox,cameraBodyMaterial);housing.scale.set(.52,.8,.42);housing.position.y=2.85;model.add(housing);
+      for(const y of [2.7,2.99]){const lens=new THREE.Mesh(cameraLensGeometry,cameraLensMaterial);lens.position.set(0,y,.215);model.add(lens);}group.add(model);
+    }
     // Existing decorative signs must not stand inside the new road or obscure exit signs.
     if (kind && !serviceSection(start + 100) && !signs.length) signs.push({ progress: start + 100, offset: ROAD_HALF + 7.8, kind });
     for (const { progress: s, offset, kind } of signs) {
@@ -205,6 +329,7 @@ export class Highway {
     }
     const rng = seededRandom(index + 4812);
     const count = 44;
+    const MAIN_TREE_CLEARANCE=ROAD_HALF+14;
     const trunks = new THREE.InstancedMesh(trunkGeometry, trunk, count);
     const conifers = new THREE.InstancedMesh(leafGeometry, leaf, count / 2);
     const upperConifers = new THREE.InstancedMesh(leafGeometry, leaf, count / 2);
@@ -215,7 +340,16 @@ export class Highway {
       const s = start + rng() * LENGTH;
       const side = i % 4 < 2 ? 1 : -1;
       const spacing = rng() * 80;
-      const x = side > 0 ? Math.max(roadCenter(s) + 21, roadX(s, outerRailOffset(s)) + 9) + spacing : roadCenter(s) - 48 - spacing;
+      let x = side > 0 ? Math.max(roadCenter(s) + 21, roadX(s, outerRailOffset(s)) + 9) + spacing : roadCenter(s) - 48 - spacing;
+      const rural=ruralAt(s);
+      if(rural&&side>0){
+        const [left,right]=ruralBands(s,rural), forest=Math.floor((s-rural.exit)/320)%2!==0;
+        // Leave the approaches, buildings and open fields clear. Trees cluster
+        // beside the rural road on forest sections instead of on the asphalt.
+        if(Math.abs(s-rural.village)<245||Math.min(s-rural.exit,rural.merge-s)<150||!forest)x=roadX(s,right[1]+65)+spacing*.4;
+        else x=roadX(s,i%4===0?left[0]-9-spacing*.35:right[1]+9+spacing*.35);
+        x=Math.max(x,roadX(s,MAIN_TREE_CLEARANCE));
+      }
       const scale = 0.75 + rng() * 1.5;
       instance(trunks, i, x, 1.3 * scale, start - s, scale, scale, scale);
       const angle = rng() * Math.PI;
@@ -236,7 +370,7 @@ export class Highway {
     for (let i = 0; i < 6; i++) {
       const s = start + rng() * LENGTH;
       const side = i % 2 ? 1 : -1;
-      instance(hills, i, roadCenter(s) + side * (125 + rng() * 45), -8, start - s, 45 + rng() * 30, 14 + rng() * 22, 45 + rng() * 40);
+      instance(hills, i, roadCenter(s) + side * ((side>0&&ruralAt(s)?275:125) + rng() * 45), -8, start - s, 45 + rng() * 30, 14 + rng() * 22, 45 + rng() * 40);
       hills.setColorAt(i, new THREE.Color(i % 2 ? 0x829956 : 0x738d58));
     }
     group.add(hills);

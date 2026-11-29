@@ -38,7 +38,15 @@ export function signTexture(kind: SignKind): THREE.CanvasTexture {
     ctx.fillStyle = '#07549a'; ctx.fillRect(0, 0, 512, 256);
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 7; ctx.strokeRect(8, 8, 496, 240);
     ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle';
-    if (kind === 'direction') {
+    if (['rural-exit','rural-now','rural-return','village','village-end','roundabout','signal-ahead'].includes(kind)) {
+      const yellow = kind === 'village' || kind === 'village-end' || kind === 'roundabout' || kind === 'signal-ahead';
+      if (yellow) { ctx.fillStyle='#f4cc46'; ctx.fillRect(0,0,512,256); ctx.strokeStyle='#252b30';ctx.strokeRect(8,8,496,240);ctx.fillStyle='#242a2e'; }
+      const labels: Partial<Record<SignKind, readonly [string,string]>> = {
+        'rural-exit':['Landstraße','200 m ↗'], 'rural-now':['Landstraße','Ausfahrt ↗'], 'rural-return':['Autobahn','Einfahrt ↑'],
+        village:['Waldheim','50 km/h'], 'village-end':['Ortsende','100 km/h'], roundabout:['Kreisverkehr','30 km/h'], 'signal-ahead':['Ampel','50 m']
+      };
+      const [top,bottom]=labels[kind]!;ctx.textAlign='center';ctx.font='bold 54px sans-serif';ctx.fillText(top,256,80);ctx.font='bold 42px sans-serif';ctx.fillText(bottom,256,175);
+    } else if (kind === 'direction') {
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.strokeRect(28, 24, 72, 42);
       ctx.font = 'bold 32px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('9', 64, 46);
       ctx.textAlign = 'left'; ctx.font = 'bold 46px sans-serif';
@@ -61,6 +69,22 @@ export function signTexture(kind: SignKind): THREE.CanvasTexture {
       ctx.beginPath(); ctx.moveTo(292, 35); ctx.lineTo(327, 35); ctx.lineTo(386, 218); ctx.lineTo(317, 218); ctx.closePath(); ctx.fill();
       ctx.fillRect(143, 88, 226, 16); ctx.fillRect(160, 74, 192, 8);
       ctx.fillRect(248, 35, 16, 35); ctx.fillRect(248, 120, 16, 30); ctx.fillRect(248, 174, 16, 44);
+    }
+  });
+}
+
+
+/** Small locally generated village signs. */
+export function villageLabel(kind:'bakery'|'bus'|'yield'):THREE.CanvasTexture {
+  return canvasTexture(256,kind==='bakery'?64:256,ctx=>{
+    ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    if(kind==='bakery'){
+      ctx.fillStyle='#ecd5a3';ctx.fillRect(0,0,256,64);ctx.fillStyle='#69452f';ctx.font='bold 42px sans-serif';ctx.fillText('BÄCKEREI',128,33);
+    } else if(kind==='bus'){
+      ctx.fillStyle='#f5d744';ctx.beginPath();ctx.arc(128,128,118,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#417247';ctx.lineWidth=15;ctx.stroke();ctx.fillStyle='#417247';ctx.font='bold 156px sans-serif';ctx.fillText('H',128,137);
+    } else {
+      ctx.beginPath();ctx.moveTo(14,22);ctx.lineTo(242,22);ctx.lineTo(128,235);ctx.closePath();ctx.fillStyle='#f8f7ef';ctx.fill();ctx.strokeStyle='#ba292c';ctx.lineWidth=19;ctx.lineJoin='round';ctx.stroke();
     }
   });
 }
@@ -116,4 +140,15 @@ export function createSky(): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMateri
   const sky = new THREE.Mesh(new THREE.SphereGeometry(800, 24, 12), material);
   sky.frustumCulled = false; sky.renderOrder = -100;
   return sky;
+}
+
+/** Original circular speed-limit signs; null cancels a motorway restriction. */
+export function regulationTexture(limit: number | null): THREE.CanvasTexture {
+  return canvasTexture(256,256,ctx=>{
+    ctx.clearRect(0,0,256,256);
+    ctx.beginPath();ctx.arc(128,128,122,0,Math.PI*2);ctx.fillStyle='#f7f7f2';ctx.fill();
+    ctx.beginPath();ctx.arc(128,128,109,0,Math.PI*2);ctx.lineWidth=limit===null?5:22;ctx.strokeStyle=limit===null?'#303030':'#c82630';ctx.stroke();
+    if(limit===null){ctx.save();ctx.beginPath();ctx.arc(128,128,103,0,Math.PI*2);ctx.clip();ctx.strokeStyle='#303030';ctx.lineWidth=9;for(let i=-100;i<=100;i+=20){ctx.beginPath();ctx.moveTo(i+80,256);ctx.lineTo(i+256,0);ctx.stroke();}ctx.restore();}
+    else {ctx.fillStyle='#15191d';ctx.font=`bold ${limit>=100?88:112}px sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(limit),128,134);}
+  });
 }

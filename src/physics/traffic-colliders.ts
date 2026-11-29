@@ -25,7 +25,7 @@ export class TrafficColliders {
     }
     for (const v of nearby) {
       const pose = trafficPose(v, origin);
-      const height = v.kind === 'truck' ? 1.4 : .56;
+      const height = v.kind === 'truck' || v.kind === 'tractor' ? 1.4 : .56;
       const position = { x: pose.x, y: height + .17, z: pose.z };
       const rotation = { x: 0, y: Math.sin(pose.yaw / 2), z: 0, w: Math.cos(pose.yaw / 2) };
       let proxy = this.proxies.get(v.id);

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OPPOSITE_CENTER, ROAD_HALF } from '../src/core/driving.ts';
+import { ruralOpening, ruralRoute } from '../src/core/rural-road.ts';
+import { separatedAt } from '../src/core/road-network.ts';
 import { CHUNK_LENGTH } from '../src/core/scenery.ts';
 import { GUARDRAIL_OFFSETS, GUARDRAIL_HEIGHT, GUARDRAIL_MAX_COLLIDERS, GUARDRAIL_OVERLAP, ROAD_SAMPLE, guardrailSegment, guardrailSpans, guardrailWindow, roadX } from '../src/core/guardrails.ts';
 
@@ -47,8 +49,37 @@ test('streaming stays bounded in either direction and includes the current segme
     const current = Math.floor(progress / ROAD_SAMPLE);
     assert.ok(first < current && last > current);
     const count = Array.from({length: last - first + 1}, (_, i) => guardrailSpans(first + i).length).reduce((a,b) => a+b, 0);
-    assert.ok(count <= GUARDRAIL_MAX_COLLIDERS && count >= (last-first+1)*3);
+    assert.ok(count <= GUARDRAIL_MAX_COLLIDERS && count >= (last-first+1)*2);
   }
+});
+
+test('rural ramp windows remove only the outer motorway rail and retain the collider budget', () => {
+  for (const id of [-3, -1, 0, 1, 2]) {
+    const r = ruralRoute(id);
+    for (const center of [r.exit, r.merge]) {
+      for (let progress = center - 220; progress <= center + 220; progress += ROAD_SAMPLE) {
+        const { first, last } = guardrailWindow(progress);
+        let count = 0, expected = 0;
+        for (let i = first; i <= last; i++) {
+          const start = i * ROAD_SAMPLE, end = start + ROAD_SAMPLE;
+          const opening = ruralOpening(start) || ruralOpening(end);
+          const spans = guardrailSpans(i);
+          const [median, outer, opposite] = GUARDRAIL_OFFSETS;
+          assert.ok(spans.some(s => s.left === median && s.right === median));
+          assert.ok(spans.some(s => s.left === opposite && s.right === opposite));
+          if (opening) assert.ok(!spans.some(s => s.left === outer && s.right === outer));
+          expected += 3 - Number(opening) + 2 * Number(separatedAt(start) && separatedAt(end));
+          count += spans.length;
+        }
+        assert.equal(count, expected, `guardrails at ${progress} m`);
+        assert.ok(count <= GUARDRAIL_MAX_COLLIDERS);
+      }
+    }
+  }
+  const { first, last } = guardrailWindow(10000);
+  let count = 0;
+  for (let i = first; i <= last; i++) count += guardrailSpans(i).length;
+  assert.equal(count, 102, 'regression: rural merge window at 10 km');
 });
 
 test('floating origin shifts only local Z, not the barrier alignment', () => {

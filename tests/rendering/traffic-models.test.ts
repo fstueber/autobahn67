@@ -71,3 +71,16 @@ test('skid hazards flash both sides without adding mesh batches', () => {
   for (let i=0;i<4;i++) { lamps.getColorAt(i,color); assert.equal(color.getHex(),0x704019); }
   assert.equal(scene.children.length,11);
 });
+
+test('tractor uses the shared batches, including larger wheels and functional brake lights', () => {
+  const scene = new THREE.Scene(), models = new TrafficModels(scene);
+  const base = new Traffic().sample(0).find(v => v.kind === 'sedan')!;
+  const tractor = { ...base, kind:'tractor' as const, braking:true, poseYaw:Math.PI };
+  const batches=scene.children as THREE.InstancedMesh[];
+  models.update([tractor],0);
+  assert.ok(batches.every(batch=>batch.count>0&&batch.count<=batch.instanceMatrix.count));
+  const rear=new THREE.Color();batches[6].getColorAt(0,rear);assert.equal(rear.getHex(),0xff4032);
+  models.update(Array.from({length:MAX_SCENE_TRAFFIC},()=>tractor),2048);
+  assert.equal(batches.length,11);
+  assert.ok(batches.every(batch=>batch.count<=batch.instanceMatrix.count));
+});
