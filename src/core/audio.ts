@@ -1,13 +1,15 @@
 import { clamp } from './driving.ts';
+import { parseMusicTrack } from './music.ts';
+import type { MusicTrack } from './music.ts';
 
-export interface AudioSettings { muted: boolean; master: number; engine: number; traffic: number; effects: number }
-export const DEFAULT_AUDIO: Readonly<AudioSettings> = { muted: false, master: .55, engine: .7, traffic: .55, effects: .55 };
+export interface AudioSettings { muted: boolean; master: number; engine: number; traffic: number; effects: number; music: MusicTrack; musicVolume: number }
+export const DEFAULT_AUDIO: Readonly<AudioSettings> = { muted: false, master: .55, engine: .7, traffic: .55, effects: .55, music: 'off', musicVolume: .35 };
 const unit = (v: unknown, fallback = 0): number => typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : fallback;
 /** Validate each preference independently; old or blocked storage never prevents driving. */
 export function parseAudioSettings(raw: string | null): AudioSettings {
   try {
     const v = JSON.parse(raw ?? 'null');
-    return { muted: v?.muted === true, master: unit(v?.master, DEFAULT_AUDIO.master), engine: unit(v?.engine, DEFAULT_AUDIO.engine), traffic: unit(v?.traffic, DEFAULT_AUDIO.traffic), effects: unit(v?.effects, DEFAULT_AUDIO.effects) };
+    return { muted: v?.muted === true, master: unit(v?.master, DEFAULT_AUDIO.master), engine: unit(v?.engine, DEFAULT_AUDIO.engine), traffic: unit(v?.traffic, DEFAULT_AUDIO.traffic), effects: unit(v?.effects, DEFAULT_AUDIO.effects), music: parseMusicTrack(v?.music), musicVolume: unit(v?.musicVolume, DEFAULT_AUDIO.musicVolume) };
   } catch { return { ...DEFAULT_AUDIO }; }
 }
 export interface EngineSample { rpm: number; speed: number; throttle: number; offroad: boolean; gear: number }

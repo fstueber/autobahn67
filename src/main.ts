@@ -32,6 +32,7 @@ import { DrivingScene } from './rendering/scene.ts';
 import { Traffic, trafficPose } from './traffic/traffic.ts';
 import { DrivingAudio } from './audio/driving-audio.ts';
 import { parseAudioSettings } from './core/audio.ts';
+import { parseMusicTrack } from './core/music.ts';
 import type { AudioSettings } from './core/audio.ts';
 import { DrivingInput } from './input/controls.ts';
 import { FullscreenControl } from './input/fullscreen.ts';
@@ -235,8 +236,12 @@ async function boot(): Promise<void> {
   const updateAudioStatus = () => text(audioStatus, audioSettings.muted ? 'Sound muted.' : audio.state === 'unavailable' ? 'Sound unavailable in this browser. You can still drive.' : 'Sound starts when you start or resume driving.');
   mute.checked = audioSettings.muted;
   mute.addEventListener('change', () => { audioSettings.muted = mute.checked; audio.setSettings(audioSettings); saveAudio(); updateAudioStatus(); });
-  for (const name of ['master', 'engine', 'traffic', 'effects'] as const satisfies readonly (keyof AudioSettings)[]) {
-    const slider = element<HTMLInputElement>(`audio-${name}`), output = element(`audio-${name}-value`);
+  const music = element<HTMLSelectElement>('audio-music');
+  music.value = audioSettings.music;
+  music.addEventListener('change', () => { audioSettings.music = parseMusicTrack(music.value); audio.setSettings(audioSettings); saveAudio(); });
+  for (const name of ['master', 'engine', 'traffic', 'effects', 'musicVolume'] as const satisfies readonly (keyof AudioSettings)[]) {
+    const id = name === 'musicVolume' ? 'music-volume' : name;
+    const slider = element<HTMLInputElement>(`audio-${id}`), output = element(`audio-${id}-value`);
     slider.value = String(Math.round(audioSettings[name] * 100)); text(output, `${slider.value}%`);
     slider.addEventListener('input', () => { audioSettings[name] = Number(slider.value) / 100; text(output, `${slider.value}%`); audio.setSettings(audioSettings); saveAudio(); });
   }

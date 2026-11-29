@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_AUDIO, parseAudioSettings, engineMix, dopplerFactor, trafficSound, selectTrafficSounds, MAX_AUDIO_VOICES } from '../src/core/audio.ts';
+import { MUSIC_SAMPLE_RATE, renderMusic } from '../src/core/music.ts';
 import type { Listener, SoundVehicle } from '../src/core/audio.ts';
 const listener: Listener = { x: 0, z: 0, vx: 0, vz: 0, rightX: 1, rightZ: 0 };
 const source = (id = 'a', x = 5, z = -20): SoundVehicle => ({ id, x, z, vx: 0, vz: -20, speed: 20, truck: false, acceleration: 0 });
 const idle = { rpm: 850, speed: 0, throttle: 0, offroad: false, gear: 1 };
 test('audio settings are backward compatible and validated independently', () => {
   for (const value of [null, 'null', '{}', 'bad', '[]']) assert.deepEqual(parseAudioSettings(value), DEFAULT_AUDIO);
-  assert.deepEqual(parseAudioSettings('{"muted":true,"master":4,"engine":-1,"traffic":"bad","effects":0}'), { muted: true, master: 1, engine: 0, traffic: .55, effects: 0 });
+  assert.deepEqual(parseAudioSettings('{"muted":true,"master":4,"engine":-1,"traffic":"bad","effects":0}'), { ...DEFAULT_AUDIO, muted: true, master: 1, engine: 0, traffic: .55, effects: 0 });
 });
 test('engine firing frequency scales with RPM; throttle increases level and cutoff', () => {
   const base = engineMix(idle), rev = engineMix({ ...idle, rpm: 3000 }), load = engineMix({ ...idle, throttle: 1 });
@@ -50,4 +51,28 @@ test('invalid samples cannot produce non-finite engine parameters or traffic nod
 test('empty tank silences engine but leaves rolling and wind sounds available', () => {
   const mix = engineMix({ ...idle, rpm: 0, throttle: 1, speed: 90 });
   assert.equal(mix.engine, 0); assert.ok(mix.road > 0 && mix.wind > 0);
+});
+
+
+test('music preferences validate and preserve older settings', () => {
+  assert.equal(parseAudioSettings('{}').music, 'off');
+  const settings = parseAudioSettings('{"music":"night-drive","musicVolume":0.75}');
+  assert.equal(settings.music, 'night-drive'); assert.equal(settings.musicVolume, .75);
+  assert.deepEqual(parseAudioSettings(JSON.stringify(settings)), settings);
+  assert.equal(parseAudioSettings('{"music":"unknown","musicVolume":12}').music, 'off');
+  assert.equal(parseAudioSettings('{"musicVolume":12}').musicVolume, 1);
+  assert.equal(parseAudioSettings('{"musicVolume":-2}').musicVolume, 0);
+  assert.equal(parseAudioSettings('{"musicVolume":"bad"}').musicVolume, .35);
+});
+test('original music loops are deterministic, audible, bounded and click-free at the seam', () => {
+  const road = renderMusic('road-trip'), night = renderMusic('night-drive');
+  assert.notEqual(road.length, night.length);
+  for (const data of [road, night]) {
+    assert.ok(data.length / MUSIC_SAMPLE_RATE > 16 && data.length / MUSIC_SAMPLE_RATE < 23);
+    assert.equal(data[0], 0); assert.equal(data.at(-1), 0);
+    let peak = 0, energy = 0;
+    for (const value of data) { assert.ok(Number.isFinite(value)); peak = Math.max(peak, Math.abs(value)); energy += value * value; }
+    assert.ok(peak < .4 && peak > .04); assert.ok(Math.sqrt(energy / data.length) > .015);
+  }
+  assert.deepEqual(renderMusic('road-trip'), road);
 });

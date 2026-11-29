@@ -1,3 +1,5 @@
+import { MUSIC_SAMPLE_RATE, renderMusic } from '../core/music.ts';
+import type { MusicTrack } from '../core/music.ts';
 import { wetAudioMix } from '../core/wet-road.ts';
 import { engineMix, MAX_AUDIO_VOICES, selectTrafficSounds } from '../core/audio.ts';
 import type { AudioSettings, EngineSample, Listener, SoundVehicle } from '../core/audio.ts';
@@ -16,6 +18,14 @@ export class DrivingAudio {
   private engineBus!: GainNode;
   private trafficBus!: GainNode;
   private effectsBus!: GainNode;
+  private musicBus!: GainNode;
+  private musicBuffer: AudioBuffer | null = null;
+  private musicTrack: MusicTrack = 'off';
+  private musicSource: AudioBufferSourceNode | null = null;
+  private musicEnvelope: GainNode | null = null;
+  private musicOffset = 0;
+  private musicStarted = 0;
+  private drivingMusic = false;
   private engine!: OscillatorNode;
   private harmonic!: OscillatorNode;
   private engineFilter!: BiquadFilterNode;
@@ -69,7 +79,7 @@ export class DrivingAudio {
     // Limiter is a final safety net for transient mixing; user gains stay below unity.
     const limiter = ctx.createDynamicsCompressor(); limiter.threshold.value = -18; limiter.knee.value = 12; limiter.ratio.value = 8; limiter.attack.value = .003; limiter.release.value = .15; limiter.connect(ctx.destination);
     this.gate = this.bus(ctx, limiter); this.master = this.bus(ctx, this.gate);
-    this.engineBus = this.bus(ctx, this.master); this.trafficBus = this.bus(ctx, this.master); this.effectsBus = this.bus(ctx, this.master);
+    this.engineBus = this.bus(ctx, this.master); this.trafficBus = this.bus(ctx, this.master); this.effectsBus = this.bus(ctx, this.master); this.musicBus = this.bus(ctx, this.master);
     this.engineGain = this.bus(ctx, this.engineBus); this.engineFilter = ctx.createBiquadFilter(); this.engineFilter.type = 'lowpass'; this.engineFilter.Q.value = .7; this.engineFilter.connect(this.engineGain);
     this.engine = ctx.createOscillator(); this.engine.type = 'triangle'; this.engine.frequency.value = 850 / 30; this.engine.connect(this.engineFilter); this.engine.start();
     this.harmonic = ctx.createOscillator(); this.harmonic.type = 'sawtooth'; this.harmonic.frequency.value = 850 / 15; this.harmonic.connect(this.bus(ctx, this.engineFilter, .24)); this.harmonic.start();
@@ -101,20 +111,59 @@ export class DrivingAudio {
     }
     this.setSettings(this.settings); return ctx;
   }
+  /** Retain the playback position during stops; only one loop is active. */
+  private stopMusic(): void {
+    const source = this.musicSource, envelope = this.musicEnvelope, ctx = this.context;
+    if (!source || !envelope || !ctx) return;
+    this.musicSource = null; this.musicEnvelope = null;
+    const now = ctx.currentTime;
+    this.musicOffset = (this.musicOffset + Math.max(0, now - this.musicStarted)) % source.buffer!.duration;
+    envelope.gain.cancelScheduledValues(now); envelope.gain.setTargetAtTime(0, now, .005);
+    source.onended = () => { source.disconnect(); envelope.disconnect(); };
+    source.stop(now + .025);
+  }
+  private syncMusic(): void {
+    const ctx = this.context;
+    if (!ctx || this.unavailable) return;
+    const track = this.settings.music;
+    if (track !== this.musicTrack) {
+      this.stopMusic(); this.musicBuffer = null; this.musicOffset = 0; this.musicTrack = track;
+    }
+    smooth(this.musicBus.gain, this.settings.musicVolume, ctx.currentTime, .025);
+    if (!this.active || !this.drivingMusic || this.settings.muted || track === 'off' || this.settings.musicVolume === 0) {
+      this.stopMusic(); return;
+    }
+    if (this.musicSource) return;
+    // Music is optional: allocation failure must not disable driving audio.
+    try {
+      if (!this.musicBuffer) {
+        const samples = renderMusic(track);
+        const buffer = ctx.createBuffer(1, samples.length, MUSIC_SAMPLE_RATE);
+        buffer.getChannelData(0).set(samples); this.musicBuffer = buffer;
+      }
+      const source = ctx.createBufferSource(), envelope = this.bus(ctx, this.musicBus);
+      source.buffer = this.musicBuffer; source.loop = true; source.connect(envelope);
+      const now = ctx.currentTime;
+      source.start(now, this.musicOffset); smooth(envelope.gain, 1, now, .025);
+      this.musicSource = source; this.musicEnvelope = envelope; this.musicStarted = now;
+    } catch { /* Optional soundtrack unavailable; effects remain functional. */ }
+  }
   setSettings(settings: AudioSettings): void {
     this.settings = { ...settings };
     const ctx = this.context; if (!ctx || this.unavailable) return;
     const now = ctx.currentTime;
     smooth(this.master.gain, settings.muted ? 0 : settings.master, now);
     smooth(this.engineBus.gain, settings.engine, now); smooth(this.trafficBus.gain, settings.traffic, now); smooth(this.effectsBus.gain, settings.effects, now);
+    this.syncMusic();
   }
   /** Invoke synchronously inside Start/Resume or unmute gesture, before awaiting anything. */
-  start(): void {
-    this.active = true;
+  start(withMusic = true): void {
+    this.active = true; this.drivingMusic = withMusic;
     if (this.unavailable || this.settings.muted) return;
     try {
       const ctx = this.context ?? this.init();
       smooth(this.gate.gain, 1, ctx.currentTime, .025);
+      this.syncMusic();
       void ctx.resume().catch(() => { /* Browser may require another explicit gesture. */ });
     } catch {
       this.unavailable = true;
@@ -123,7 +172,7 @@ export class DrivingAudio {
   }
   /** Immediately mute before suspending, including when a resume promise is pending. */
   pause(): void {
-    this.active = false; this.lastHorn = -Infinity; this.lastGear = null; this.lastUpdate = -Infinity; this.lastImpact = -Infinity;
+    this.active = false; this.drivingMusic = false; this.stopMusic(); this.lastHorn = -Infinity; this.lastGear = null; this.lastUpdate = -Infinity; this.lastImpact = -Infinity;
     const ctx = this.context; if (!ctx || this.unavailable) return;
     const now = ctx.currentTime;
     for (const gain of [this.gate, this.engineGain, this.wind.gain, this.road.gain, this.rain.gain, this.wetTire.gain, this.impact.gain, this.shift.gain, this.starter.gain, this.relay.gain, this.pump.gain, this.workshop.gain, this.hornGain, ...this.voices.map(v => v.gain)]) {
@@ -134,14 +183,14 @@ export class DrivingAudio {
   }
   /** Called only from a pump start gesture while driving is paused. */
   startPump(): void {
-    this.start();
+    this.start(false);
     const ctx = this.context;
     if (!ctx || this.unavailable) return;
     smooth(this.pump.gain.gain, .19, ctx.currentTime, .04);
   }
   /** Reusable workshop-tool sound, gated by the service lifecycle. */
   startWorkshop(): void {
-    this.start();
+    this.start(false);
     const ctx = this.context;
     if (!ctx || this.unavailable) return;
     smooth(this.workshop.gain.gain, .14, ctx.currentTime, .04);
