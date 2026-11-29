@@ -52,3 +52,7 @@ Automatic weather introduces variable precipitation, gradual drying and weather-
 ## Heavy rain (0.4.9)
 
 The fixed Rain preset is now moderate; Heavy rain uses the full rain and wetness envelope and can trigger temporary traffic skids. See [Heavy Rain & Traffic Skids](heavy-rain.md) for current parameters.
+
+## Roof shelter
+
+Petrol-station canopies and workshop roofs block falling rain using their actual rotated facility-box footprints in global coordinates. Rain outside the roof remains visible. Direct rain audio and new windscreen droplets stop when the camera is beneath a roof; existing drops run off or can be wiped away. Roof shelter does not change global weather, road wetness, tire grip or traffic spray.

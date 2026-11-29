@@ -1,3 +1,4 @@
+import { rainSheltered, rainSheltersNear } from '../core/rain-shelter.ts';
 import { cycleWeatherProfile, mixColor, type SolarState } from '../core/day-night.ts';
 import { WetRoadEffects } from './wet-road.ts';
 import { DEFAULT_WEATHER, weatherProfile, type WeatherConditions, type WeatherSettings } from '../core/weather.ts';
@@ -30,6 +31,8 @@ export class DrivingScene {
   private readonly wetRoad: WetRoadEffects;
   private weather = weatherProfile(DEFAULT_WEATHER);
   private darkness = 0;
+  private sheltered = false;
+  get rainSheltered(): boolean { return this.sheltered; }
   private readonly headlamps = [-1, 1].map(() => new THREE.SpotLight(0xfff1d4, 0, 65, .27, .65, 2));
   private beam: Beam = 'off';
   private readonly lampOffset = new THREE.Vector3();
@@ -82,6 +85,9 @@ export class DrivingScene {
     this.eye.set(-0.34, 0.72, -0.13).applyQuaternion(this.rotation);
     this.camera.position.copy(this.position).add(this.eye);
     this.sky.position.copy(this.camera.position);
+    const eyeProgress = car.worldOrigin - this.camera.position.z;
+    const roofs = rainSheltersNear(eyeProgress);
+    this.sheltered = rainSheltered(roofs, { x: this.camera.position.x, y: this.camera.position.y, progress: eyeProgress });
     if (this.beam !== 'off') {
       for (let i = 0; i < this.headlamps.length; i++) {
         const lamp = this.headlamps[i];
@@ -98,7 +104,7 @@ export class DrivingScene {
     this.rain.mesh.visible = false; // Camera-relative rain is only in the forward view.
     this.mirrors.update(this.scene, this.position, this.yaw.y, this.performance.scale, performance.now() / 1000);
     this.rain.mesh.visible = this.weather.rain;
-    if (this.weather.rain) this.rain.update(this.camera, dt, this.performance.scale, this.weather.night, car.telemetry.speed, this.darkness, this.weather.intensity);
+    if (this.weather.rain) this.rain.update(this.camera, dt, this.performance.scale, this.weather.night, car.telemetry.speed, this.darkness, this.weather.intensity, car.worldOrigin, roofs);
     this.renderer.render(this.scene, this.camera);
     this.mirrors.composite();
   }

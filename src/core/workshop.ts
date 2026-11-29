@@ -6,17 +6,18 @@ import type { OperationTelemetry } from './operation.ts';
 import { PUMP_ALIGNMENT, PUMP_STOP_SPEED } from './refuelling.ts';
 import type { PumpPose } from './refuelling.ts';
 
-export type WorkshopStatus = 'away' | 'align' | 'moving' | 'park' | 'engine' | 'serviced' | 'ready';
+export type WorkshopStatus = 'away' | 'occupied' | 'align' | 'moving' | 'park' | 'engine' | 'serviced' | 'ready';
 export interface WorkshopAccess { status: WorkshopStatus; bay?: RepairBay }
 export function needsWorkshop(c: ConditionTelemetry): boolean {
   return c.health < 100 || c.temperature > NORMAL_TEMPERATURE || c.disabled;
 }
 /** Same chassis dimensions and safety interlocks as a fuel bay. Both headings
  * are accepted so a player may reverse into the workshop. */
-export function workshopAccess(pose: PumpPose, operation: OperationTelemetry, condition: ConditionTelemetry): WorkshopAccess {
+export function workshopAccess(pose: PumpPose, operation: OperationTelemetry, condition: ConditionTelemetry, occupied: (bay: RepairBay) => boolean = () => false): WorkshopAccess {
   if (!Object.values(pose).every(Number.isFinite)) return { status: 'away' };
   const bay = repairBayAt(pose.progress, pose.x);
   if (!bay) return { status: 'away' };
+  if (occupied(bay)) return { status: 'occupied', bay };
   const dx = pose.x - bay.x, dz = bay.progress - pose.progress;
   const lateral = Math.cos(bay.yaw) * dx - Math.sin(bay.yaw) * dz;
   const longitudinal = Math.sin(bay.yaw) * dx + Math.cos(bay.yaw) * dz;

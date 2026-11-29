@@ -13,7 +13,7 @@ const player={progress:start+150,offset:30,speed:0};
 const tick=(s:StationTraffic,n:number,p=player)=>{for(let i=0;i<n;i++)s.step(p,[],true);};
 test('station has seeded occupied bays, a bounded fleet and a waiting visitor',()=>{
  const a=new StationTraffic(2026),b=new StationTraffic(2026); tick(a,1);tick(b,1);
- assert.deepEqual(a.vehicles,b.vehicles);assert.ok(a.vehicles.length>=5&&a.vehicles.length<=7);
+ assert.deepEqual(a.vehicles,b.vehicles);assert.ok(a.vehicles.length>=9&&a.vehicles.length<=11);
  assert.ok(bays.filter(b=>a.occupied(b)).length>=4);assert.ok(a.availability(player.progress)!.free<3);
  assert.equal(a.availability(player.progress)!.total,6);
  const snapshot=a.vehicles; assert.deepEqual(a.vehicles,snapshot); // no simulation while paused

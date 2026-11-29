@@ -126,7 +126,8 @@ async function boot(): Promise<void> {
   scene.setWeather(weather, solar, true, conditions);
   const glass = new WindscreenState();
   const glassRenderer = new WindscreenRenderer(element<HTMLCanvasElement>('windscreen-effects'));
-  const drawGlass = () => glassRenderer.render(glass, conditions.intensity > 0, solar ? solar.daylight < .35 : weather.daylight === 'night', solar ? 1-solar.daylight : Number(weather.daylight === 'night'));
+  const localRain = () => scene.rainSheltered ? 0 : conditions.intensity;
+  const drawGlass = () => glassRenderer.render(glass, localRain() > 0, solar ? solar.daylight < .35 : weather.daylight === 'night', solar ? 1-solar.daylight : Number(weather.daylight === 'night'));
   const wiperButton = element<HTMLButtonElement>('wipers');
   const showWipers = () => {
     text(wiperButton, `WIP ${WIPER_LABELS[glass.mode]}`);
@@ -169,12 +170,12 @@ async function boot(): Promise<void> {
     const availability = traffic.stations.availability(progress);
     const stationStatus = element('station-status');
     stationStatus.hidden = !availability || roadSurface(progress, lateral) !== 'service';
-    if (availability) text(stationStatus, `Fuel bays: ${availability.free}/${availability.total} free${availability.waiting ? ' · car waiting' : ''}`);
+    if (availability) text(stationStatus, `Fuel bays: ${availability.free}/${availability.total} free${availability.waiting ? ' · car waiting' : ''} · Car parking ${availability.parkingFree}/6 · Trucks ${availability.truckFree}/2 · Workshop ${availability.repairFree}/2`);
     const repairBay = isForecourt(progress, lateral) && repairBayAt(progress, car.body.translation().x);
     text(routeLabel, repairBay ? 'REPAIR' : bay ? 'PUMP' : isForecourt(progress, lateral) ? 'STATION' : roadSurface(progress, lateral) === 'service' ? 'SERVICE' : 'TRIP');
     if (repairBay && (warning.hidden || car.telemetry.condition.disabled && !car.telemetry.fuel.empty && car.collisionTime <= 0)) {
       const status = car.workshopAccess.status;
-      const hint = status === 'ready' ? 'REPAIR · Pause for service' : status === 'park' ? 'REPAIR · Select P or apply parking brake' : status === 'engine' ? 'REPAIR · Switch off engine' : status === 'align' ? 'REPAIR · Align car with bay' : status === 'moving' ? 'REPAIR · Stop car' : '';
+      const hint = status === 'occupied' ? 'WORKSHOP BUSY · Choose another bay or wait' : status === 'ready' ? 'REPAIR · Pause for service' : status === 'park' ? 'REPAIR · Select P or apply parking brake' : status === 'engine' ? 'REPAIR · Switch off engine' : status === 'align' ? 'REPAIR · Align car with bay' : status === 'moving' ? 'REPAIR · Stop car' : '';
       if (hint) showWarning(hint);
     }
     if (bay && (warning.hidden || car.telemetry.fuel.empty && !car.telemetry.condition.disabled && car.collisionTime <= 0)) {
@@ -183,6 +184,11 @@ async function boot(): Promise<void> {
       if (hint) showWarning(hint);
     }
     if (availability && !bay && !repairBay && warning.hidden && roadSurface(progress,lateral)==='service') showWarning(availability.free ? `PUMPS ${availability.free}/${availability.total} · Free fuel bays` : 'PUMPS BUSY · Wait for a free bay');
+    const incident = roadSurface(progress, lateral) === 'motorway' ? traffic.incidentAhead(progress) : undefined;
+    if (incident && warning.hidden) {
+      const lane = ['right', 'middle', 'left'][incident.lane];
+      showWarning(`${incident.queued ? 'QUEUE' : 'BREAKDOWN'} · ${Math.ceil(incident.distance)} m to obstruction · ${lane} lane blocked · Slow down`);
+    }
   };
   let displayedEquipment = '';
   const updateEquipment = () => {
@@ -322,7 +328,7 @@ async function boot(): Promise<void> {
   const workshopStart = element<HTMLButtonElement>('workshop-start'), workshopStop = element<HTMLButtonElement>('workshop-stop');
   const workshopProgress = element<HTMLProgressElement>('workshop-progress');
   const workshopMessages: Record<WorkshopStatus, string> = {
-    away: 'Drive into a marked blue workshop bay.', align: 'Align the car lengthwise within the bay.', moving: 'Bring the car to a complete stop.',
+    away: 'Drive into a marked blue workshop bay.', occupied: 'This workshop bay is occupied. Resume and choose another bay or wait.', align: 'Align the car lengthwise within the bay.', moving: 'Bring the car to a complete stop.',
     park: 'Resume, open More → Drive, select P or engage the parking brake, then pause again.', engine: 'Resume and switch off the engine in P or N with the brake held.',
     serviced: 'No repair or cooling required.', ready: 'Inspection complete. Start a full service.'
   };
@@ -478,7 +484,7 @@ async function boot(): Promise<void> {
     element<HTMLDetailsElement>('settings').open = false;
     pause('Service and roadside assistance. Park in a marked bay to refuel or repair.');
   });
-  element('reset').addEventListener('click', () => { if (graphicsLost) return; stopService(); pump.reset(); workshop.reset(); input.clear(); cancelCruise(); audio.resetTransient(); car.reset(); updateRoute(); equipment.rebase(offset()); updateEquipment(); traffic.clearNear(car.progress); accumulator = 0; updateHUD(car.telemetry, car.collisionTime > 0); updateWheel(car.telemetry); scene.render(car, true); if (paused) updateAssistance(); });
+  element('reset').addEventListener('click', () => { if (graphicsLost) return; stopService(); pump.reset(); workshop.reset(); input.clear(); cancelCruise(); audio.resetTransient(); car.reset(); updateRoute(); equipment.rebase(offset()); updateEquipment(); traffic.clearNear(car.progress); accumulator = 0; updateHUD(car.telemetry, car.collisionTime > 0); updateWheel(car.telemetry); scene.render(car, true); drawGlass(); if (paused) updateAssistance(); });
   window.addEventListener('keydown', e => { if (e.code === 'Escape' && !e.defaultPrevented && !(e.target instanceof HTMLSelectElement) && started && !graphicsLost) { e.preventDefault(); if (paused && servicing()) { stopService(); updateAssistance(); } else if (paused) resume(); else pause(); } });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); input.clear(); input.tilt.invalidate(); } });
   window.addEventListener('pagehide', () => { pause(); input.clear(); input.tilt.invalidate(); });
@@ -535,6 +541,9 @@ async function boot(): Promise<void> {
         accumulator -= STEP;
         if (stranded()) { pause(); break; }
       }
+      if ((clock.automatic || weather.precipitation === 'auto') && (clockVisualElapsed >= .1 || paused)) refreshClock();
+      updateEquipment(); updateCruise(); scene.adapt(frameDt); updateWheel(car.telemetry); scene.render(car, recovered, frameDt);
+      const rainIntensity = localRain();
       if (audio.needsUpdate) {
         const p = car.body.translation(), v = car.body.linvel(), q = car.body.rotation();
         // Rotate the chassis-local +X axis into world space for stereo placement.
@@ -545,11 +554,9 @@ async function boot(): Promise<void> {
           return { id: vehicle.id, x: pose.x, z: pose.z, vx: -Math.sin(pose.yaw) * vehicle.speed, vz: -Math.cos(pose.yaw) * vehicle.speed,
             speed: vehicle.speed, truck: vehicle.kind === 'truck', acceleration: vehicle.acceleration };
         });
-        audio.update({ ...car.telemetry, throttle: car.telemetry.operation.running ? throttle : 0 }, { x: p.x, z: p.z, vx: v.x, vz: v.z, rightX: rightX / length, rightZ: rightZ / length }, sources, conditions.intensity > 0, conditions.intensity, conditions.wetness);
+        audio.update({ ...car.telemetry, throttle: car.telemetry.operation.running ? throttle : 0 }, { x: p.x, z: p.z, vx: v.x, vz: v.z, rightX: rightX / length, rightZ: rightZ / length }, sources, rainIntensity > 0, rainIntensity, conditions.wetness);
       }
-      if ((clock.automatic || weather.precipitation === 'auto') && (clockVisualElapsed >= .1 || paused)) refreshClock();
-      updateEquipment(); updateCruise(); scene.adapt(frameDt); updateWheel(car.telemetry); scene.render(car, recovered, frameDt);
-      if (!paused) { glass.step(frameDt, conditions.intensity > 0, car.telemetry.speed, conditions.intensity); drawGlass(); }
+      if (!paused) { glass.step(frameDt, rainIntensity > 0, car.telemetry.speed, rainIntensity); drawGlass(); }
     }
     if (paused && pumping()) {
       if (!document.hasFocus()) stopPump();

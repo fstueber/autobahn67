@@ -1,6 +1,6 @@
 {
   "name": "autobahn-unlimited",
-  "version": "0.4.10",
+  "version": "0.4.12+rain.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
     "preview": "vite preview --host 0.0.0.0",
     "test": "npm run test:unit && npm run test:physics && npm run test:rendering",
     "test:browser": "playwright test",
-    "test:unit": "node --experimental-strip-types --test tests/driving.test.ts tests/scenery.test.ts tests/mobile.test.ts tests/traffic.test.ts tests/driver.test.ts tests/lane-change.test.ts tests/mirrors.test.ts tests/audio.test.ts tests/fuel.test.ts tests/operation.test.ts tests/guardrails.test.ts tests/equipment.test.ts tests/cruise.test.ts tests/condition.test.ts tests/cockpit.test.ts tests/road-network.test.ts tests/service-area.test.ts tests/refuelling.test.ts tests/workshop.test.ts tests/weather.test.ts tests/wipers.test.ts tests/wet-road.test.ts tests/day-night.test.ts tests/dynamic-weather.test.ts tests/skid.test.ts tests/station-traffic.test.ts",
+    "test:unit": "node --experimental-strip-types --test tests/driving.test.ts tests/scenery.test.ts tests/mobile.test.ts tests/traffic.test.ts tests/driver.test.ts tests/lane-change.test.ts tests/mirrors.test.ts tests/audio.test.ts tests/fuel.test.ts tests/operation.test.ts tests/guardrails.test.ts tests/equipment.test.ts tests/cruise.test.ts tests/condition.test.ts tests/cockpit.test.ts tests/road-network.test.ts tests/service-area.test.ts tests/refuelling.test.ts tests/workshop.test.ts tests/weather.test.ts tests/wipers.test.ts tests/wet-road.test.ts tests/day-night.test.ts tests/dynamic-weather.test.ts tests/skid.test.ts tests/station-traffic.test.ts tests/station-visits.test.ts tests/breakdown.test.ts tests/rain-shelter.test.ts",
     "test:physics": "node --experimental-strip-types --test tests/physics/*.test.ts",
     "test:rendering": "node --experimental-strip-types --test tests/rendering/*.test.ts",
     "check": "tsc --noEmit"

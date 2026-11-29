@@ -1,4 +1,6 @@
-import { StationTraffic, MAX_STATION_TRAFFIC } from './station-traffic.ts';
+import { advanceBreakdown, BREAKDOWN_FIRST, BREAKDOWN_INTERVAL, BREAKDOWN_MIN_STOP, BREAKDOWN_MAX_STOP, BREAKDOWN_DECELERATION, BREAKDOWN_WARNING_RANGE, type TrafficBreakdown } from './breakdown.ts';
+import { StationTraffic } from './station-traffic.ts';
+import { MAX_STATION_TRAFFIC } from './station-limits.ts';
 import { SKID_DURATION, SKID_COOLDOWN, SKID_MIN_SPEED, skidChance, skidMotion, type TrafficSkid } from './skid.ts';
 import type { WeatherConditions } from '../core/weather.ts';
 import type { Signal } from '../core/equipment.ts';
@@ -39,6 +41,7 @@ export interface TrafficVehicle {
   readonly lateralSpeed?: number;
   readonly contactYield?: number;
   readonly skid?: TrafficSkid;
+  readonly breakdown?: TrafficBreakdown;
   readonly hazardOn?: boolean;
   /** Exact tangent for station manoeuvres, shared by renderer and colliders. */
   readonly poseYaw?: number;
@@ -95,6 +98,8 @@ export class Traffic {
   private ticks = 0;
   private weatherRisk = 0;
   private nextSkidTick = 0;
+  private nextBreakdownTick = Math.ceil(BREAKDOWN_FIRST / STEP);
+  private readonly incidentRandom: () => number;
   private readonly skidRandom: () => number;
   private center = 0;
   private serial = 0;
@@ -102,7 +107,7 @@ export class Traffic {
   readonly stations: StationTraffic;
   private readonly seed: number;
   private readonly allowLaneChanges: boolean;
-  constructor(seed = 2026, allowLaneChanges = true) { this.allowLaneChanges = allowLaneChanges; this.seed = seed; this.stations = new StationTraffic(seed); this.skidRandom = seededRandom(seed ^ 0x51c0a91); this.populate(0); }
+  constructor(seed = 2026, allowLaneChanges = true) { this.allowLaneChanges = allowLaneChanges; this.seed = seed; this.stations = new StationTraffic(seed); this.skidRandom = seededRandom(seed ^ 0x51c0a91); this.incidentRandom = seededRandom(seed ^ 0x9a527f13); this.populate(0); }
   get time(): number { return this.ticks * STEP; }
   get activeCount(): number { return this.streams.reduce((n, lane) => n + lane.length, 0); }
 
@@ -152,6 +157,36 @@ export class Traffic {
   sampleScene(progress: number): TrafficVehicle[] {
     if (!Number.isFinite(progress)) return [];
     return [...this.sample(progress), ...this.stations.vehicles.filter(v=>v.progress>=progress-TRAFFIC_BEHIND && v.progress<=progress+TRAFFIC_AHEAD)];
+  }
+
+  /** Request a breakdown for an existing motorway vehicle. Also used by the
+   * automatic incident scheduler; never insert an obstacle into occupied space. */
+  startBreakdown(id: string, stopSeconds = BREAKDOWN_MIN_STOP): boolean {
+    if (!Number.isFinite(stopSeconds) || this.activeVehicles().some(v => v.breakdown || v.skid)) return false;
+    const car = this.activeVehicles().find(v => v.id === id);
+    if (!car || car.change || car.speed < 8 || (car.contactYield ?? 0) > 0) return false;
+    const remaining = Math.max(BREAKDOWN_MIN_STOP, Math.min(BREAKDOWN_MAX_STOP, stopSeconds));
+    this.streams = this.streams.map(lane => lane.map(v => v.id === id ? { ...v, breakdown: { remaining, elapsed: 0 }, hazardOn: true } : v));
+    this.nextBreakdownTick = this.ticks + Math.ceil(BREAKDOWN_INTERVAL / STEP);
+    return true;
+  }
+
+  /** Read-only warning, measured to the rear of the slow queue where possible. */
+  incidentAhead(progress: number): { distance: number; lane: number; queued: number } | undefined {
+    if (!Number.isFinite(progress)) return;
+    const cars = this.activeVehicles();
+    const incident = cars.find(v => v.direction === 1 && v.breakdown && v.progress > progress);
+    if (!incident) return;
+    let tail = incident.progress - halfLength(incident), queued = 0;
+    const followers = cars.filter(v => v.direction === 1 && v.id !== incident.id && occupiesLane(v, incident.lane) && v.progress < incident.progress)
+      .sort((a,b) => b.progress-a.progress);
+    for (const v of followers) {
+      if (tail - (v.progress + halfLength(v)) > 35 || v.speed > 8) break;
+      tail = v.progress - halfLength(v); queued++;
+    }
+    // Inside the queue, report zero distance until the obstruction is passed.
+    const distance = Math.max(0, tail - progress);
+    if (distance <= BREAKDOWN_WARNING_RANGE) return { distance, lane: incident.lane, queued };
   }
 
   /** Clear nearby traffic on explicit player recovery, not during normal driving. */
@@ -213,12 +248,21 @@ export class Traffic {
     this.center = center;
     const from = center - TRAFFIC_BEHIND - BUFFER, to = center + TRAFFIC_AHEAD + BUFFER;
     this.ticks++;
+    if (player && Math.abs(player.offset) <= LANE_WIDTH * 1.5 && player.speed >= 0 && this.ticks % 60 === 0 && this.ticks >= this.nextBreakdownTick
+        && !this.activeVehicles().some(v => v.breakdown || v.skid)) {
+      const candidates = this.activeVehicles().filter(v => v.direction === 1 && !v.change && v.speed >= 12 && !(v.contactYield ?? 0)
+        && v.progress - center >= 140 && v.progress - center <= 320);
+      if (candidates.length) {
+        const car = candidates[Math.floor(this.incidentRandom() * candidates.length)];
+        this.startBreakdown(car.id, BREAKDOWN_MIN_STOP + this.incidentRandom() * (BREAKDOWN_MAX_STOP - BREAKDOWN_MIN_STOP));
+      }
+    }
     const cars = this.activeVehicles();
     if (player) cars.push(...this.stations.step(player, cars, cars.length < MAX_TRAFFIC, this.weatherRisk));
     const merging = this.stations.merging;
     // One incident at a time, ahead of the player, never while changing lanes.
     // Separate seeded stream keeps dry traffic and existing driver RNG unchanged.
-    if (player && weather && this.ticks % 60 === 0 && this.ticks >= this.nextSkidTick && !cars.some(v => v.skid)) {
+    if (player && weather && this.ticks % 60 === 0 && this.ticks >= this.nextSkidTick && !cars.some(v => v.skid || v.breakdown)) {
       const chance = skidChance(weather.intensity, weather.wetness);
       if (chance > 0 && this.skidRandom() < chance) {
         const candidates = cars.map((v, i) => ({ v, i })).filter(({v}) => v.direction === 1 && v.kind !== 'truck'
@@ -234,7 +278,9 @@ export class Traffic {
     if (this.allowLaneChanges && this.ticks % 30 === 0) {
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];
-        if (car.skid || car.change || (car.cooldown ?? 0) > 0 || car.speed < 2) continue;
+        const blocked = cars.some(v => v.breakdown && v.direction === car.direction && v.lane === car.lane
+          && car.direction * (v.progress - car.progress) > 0 && car.direction * (v.progress - car.progress) < 180);
+        if (car.breakdown || car.skid || car.change || (car.cooldown ?? 0) > 0 || (car.speed < 2 && !blocked)) continue;
         const current = this.neighbors(car, car.lane, cars, player).ahead;
         let best = .12 + .35 * this.weatherRisk, target = car.lane;
         for (const candidate of [car.lane - 1, car.lane + 1]) {
@@ -276,6 +322,7 @@ export class Traffic {
         if (contactYield > 0) acceleration = Math.min(acceleration, -1.5);
         let skid = car.skid ? { ...car.skid, elapsed: car.skid.elapsed + STEP } : undefined;
         if (skid) acceleration = Math.min(acceleration, -skidMotion(skid).deceleration);
+        if (car.breakdown) acceleration = Math.min(acceleration, -Math.min(BREAKDOWN_DECELERATION, profile.emergencyBraking));
         const motion = advanceDriver(car.speed, acceleration);
         let distance = motion.distance, speed = motion.speed;
         for (const { before, after } of moved) {
@@ -309,9 +356,12 @@ export class Traffic {
           lateralSpeed = slide.lateralSpeed;
           if (skid.elapsed >= SKID_DURATION) { skid = undefined; cooldown = Math.max(cooldown, LANE_CHANGE_COOLDOWN); }
         }
-        const hazardOn = !!skid && Math.floor(skid.elapsed * 2) % 2 === 0;
-        const after = { ...car, lane, offset, change, cooldown, contactYield, lateralSpeed, indicator, indicatorOn, skid, hazardOn, progress: car.progress + d * distance, speed,
-          acceleration: actualAcceleration, braking: actualAcceleration < -.6 || contactYield > 0 };
+        const breakdown = car.breakdown ? advanceBreakdown(car.breakdown, speed, STEP) : undefined;
+        if (car.breakdown && !breakdown) cooldown = Math.max(cooldown, LANE_CHANGE_COOLDOWN);
+        const hazardTime = skid?.elapsed ?? breakdown?.elapsed;
+        const hazardOn = hazardTime !== undefined && Math.floor(hazardTime * 2) % 2 === 0;
+        const after = { ...car, lane, offset, change, cooldown, contactYield, lateralSpeed, indicator, indicatorOn, skid, breakdown, hazardOn, progress: car.progress + d * distance, speed,
+          acceleration: actualAcceleration, braking: actualAcceleration < -.6 || contactYield > 0 || !!breakdown };
         moved.push({ before: car, after }); result.push(after);
       }
     }

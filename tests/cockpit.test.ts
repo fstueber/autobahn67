@@ -22,3 +22,8 @@ test('operation interlocks use concise actionable warnings', () => {
   assert.equal(compactWarning('Stop the car first'), 'STOP CAR');
   assert.equal(compactWarning('Select P or N first'), 'SELECT P/N');
 });
+
+test('compact traffic warnings retain the distance to the obstruction', () => {
+  assert.equal(compactWarning('QUEUE · 120 m to obstruction · right lane blocked · Slow down'), 'QUEUE 120m');
+  assert.equal(compactWarning('BREAKDOWN · 0 m to obstruction · left lane blocked · Slow down'), 'BREAKDOWN 0m');
+});

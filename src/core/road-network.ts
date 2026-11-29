@@ -13,7 +13,7 @@ export const JUNCTION_LENGTH = 2 * RAMP_LENGTH + SERVICE_LENGTH;
 export const SERVICE_CENTER = 30;
 export const SERVICE_HALF = 2.25;
 /** The forecourt widens the outside edge of the service road, not the motorway. */
-export const FORECOURT_START = 64;
+export const FORECOURT_START = 16;
 export const FORECOURT_END = 256;
 export const FORECOURT_TAPER = 24;
 export const FORECOURT_RIGHT = 74;
@@ -87,8 +87,8 @@ export function networkSigns(start: number, end: number): NetworkSign[] {
     const signs: NetworkSign[] = [
       { progress: j.exit - 200, offset: MAIN_RIGHT_RAIL + 3, kind: 'exit' },
       { progress: j.exit + 16, offset: outerRailOffset(j.exit + 16) + 3, kind: 'exit-now' },
-      { progress: j.serviceStart + 24, offset: SERVICE_CENTER + SERVICE_HALF + 2, kind: 'service' },
-      { progress: j.serviceEnd - 64, offset: SERVICE_CENTER + SERVICE_HALF + 2, kind: 'merge' }
+      { progress: j.serviceStart + 24, offset: outerRailOffset(j.serviceStart + 24) + 3, kind: 'service' },
+      { progress: j.serviceEnd - 64, offset: outerRailOffset(j.serviceStart + 24) + 3, kind: 'merge' }
     ];
     result.push(...signs.filter(s => s.progress >= start && s.progress < end));
   }

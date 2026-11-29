@@ -130,7 +130,7 @@ export class Car {
   private pumpOccupied: (bay: FuelBay) => boolean = () => false;
   setPumpOccupancy(check: (bay: FuelBay) => boolean): void { this.pumpOccupied = check; }
   get pumpAccess(): PumpAccess { return pumpAccess(this.servicePose, this.operation.telemetry, this.fuel.telemetry, this.pumpOccupied); }
-  get workshopAccess(): WorkshopAccess { return workshopAccess(this.servicePose, this.operation.telemetry, this.condition.telemetry); }
+  get workshopAccess(): WorkshopAccess { return workshopAccess(this.servicePose, this.operation.telemetry, this.condition.telemetry, this.pumpOccupied); }
   /** Recheck the actual bay before each increment. Never restart or refuel. */
   repairAtWorkshop(dt: number, bayId: string) {
     const access = this.workshopAccess;

@@ -363,6 +363,13 @@ test('workshop repair is bound to actual parked bay, restores condition without 
   if(car.telemetry.operation.running) assert.equal(car.toggleIgnition(1),'ok');
   assert.equal(car.workshopAccess.status,'ready');
   const fuel=car.telemetry.fuel.litres;
+  const health=car.telemetry.condition.health;
+  car.setPumpOccupancy(b => b.id === bay.id);
+  assert.equal(car.workshopAccess.status,'occupied');
+  assert.equal(car.repairAtWorkshop(.1,bay.id),undefined);
+  assert.equal(car.telemetry.condition.health,health);
+  car.setPumpOccupancy(() => false);
+  assert.equal(car.workshopAccess.status,'ready');
   assert.equal(car.repairAtWorkshop(.1,'wrong-bay'),undefined);
   for(let i=0;i<100 && car.workshopAccess.status==='ready';i++) car.repairAtWorkshop(.1,bay.id);
   assert.equal(car.telemetry.condition.health,100);
