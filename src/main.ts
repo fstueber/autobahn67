@@ -1,3 +1,9 @@
+import { WalkingInput } from './input/walking.ts';
+import { distance as walkDistance, canExitCar, exitPoint, moveWalk, walkObstacles, walkSegment, type Obstacle } from './core/walking.ts';
+import { insideKiosk, nearbyProduct, type WalkPoint, type WalkPose } from './core/kiosk.ts';
+import { junctionAt } from './core/road-network.ts';
+import { serviceArea } from './core/service-area.ts';
+import { VEHICLE_LENGTH, VEHICLE_WIDTH } from './traffic/traffic.ts';
 import { DYNAMIC_WEATHER_KEY, parseDynamicWeather, selectPrecipitation, advanceWeather, weatherDescription } from './core/dynamic-weather.ts';
 import { CLOCK_KEY, parseClock, advanceClock, clockText, parseClockTime, solarState } from './core/day-night.ts';
 import { WindscreenState, WIPER_LABELS } from './core/wipers.ts';
@@ -125,9 +131,24 @@ async function boot(): Promise<void> {
   let solar = clock.automatic ? solarState(clock.minute) : undefined;
   scene.setWeather(weather, solar, true, conditions);
   const glass = new WindscreenState();
+  const walkUI=element('walk-ui'), walkPaused=element('walk-paused');
+  const walkingInput=new WalkingInput(element('view'),walkUI);
+  const mirrorGroup=document.querySelector<HTMLElement>('.mirrors')!;
+  let walking:WalkPose|undefined, walkStation:number|undefined, carDoor:WalkPoint|undefined;
+  let fixedWalkObstacles:Obstacle[]=[];
+  const parkedCar=():Obstacle=>{const p=car.body.translation(),q=car.body.rotation();return {x:p.x,progress:car.progress,yaw:Math.atan2(2*(q.w*q.y+q.x*q.z),1-2*(q.y*q.y+q.x*q.x)),width:1.9,length:4.65};};
+  const walkingObstacles=(fixed:readonly Obstacle[]):Obstacle[]=>[...fixed,parkedCar(),...traffic.stations.vehicles.map(v=>{const p=trafficPose(v,0);return {x:p.x,progress:v.progress,yaw:p.yaw,width:VEHICLE_WIDTH[v.kind],length:VEHICLE_LENGTH[v.kind]};})];
+  const nearCar=()=>!!walking&&!!carDoor&&walkStation!==undefined&&walkDistance(walking,carDoor)<=1.8&&walkSegment(walkStation,walking,carDoor,walkingObstacles(fixedWalkObstacles));
+  const updateWalkUI=()=>{if(!walking||walkStation===undefined||!carDoor)return;
+    const inside=insideKiosk(walkStation,walking), d=walkDistance(walking,carDoor), product=inside?nearbyProduct(walkStation,walking):undefined;
+    text(element('walk-location'),inside?'Kiosk · Shop & Bistro':'Service area · On foot');
+    const label=element('walk-product');label.hidden=!product;if(product)text(label,`${product.name} · €${product.price.toFixed(2)} · Browse only`);
+    text(element('walk-hint'),inside?'Look toward products to see names and prices.':`Car ${Math.ceil(d)} m away · Drag the view to look around`);
+    element<HTMLButtonElement>('enter-car').disabled=!nearCar();
+  };
   const glassRenderer = new WindscreenRenderer(element<HTMLCanvasElement>('windscreen-effects'));
   const localRain = () => scene.rainSheltered ? 0 : conditions.intensity;
-  const drawGlass = () => glassRenderer.render(glass, localRain() > 0, solar ? solar.daylight < .35 : weather.daylight === 'night', solar ? 1-solar.daylight : Number(weather.daylight === 'night'));
+  const drawGlass = () => { if(walking){element('windscreen-effects').hidden=true;return;} glassRenderer.render(glass, localRain() > 0, solar ? solar.daylight < .35 : weather.daylight === 'night', solar ? 1-solar.daylight : Number(weather.daylight === 'night')); };
   const wiperButton = element<HTMLButtonElement>('wipers');
   const showWipers = () => {
     text(wiperButton, `WIP ${WIPER_LABELS[glass.mode]}`);
@@ -228,7 +249,7 @@ async function boot(): Promise<void> {
     const active = input.tilt.active, ready = input.tilt.ready;
     touch.setAttribute('aria-pressed', String(!active)); tilt.setAttribute('aria-pressed', String(active));
     tilt.disabled = tiltPending; calibrate.disabled = !ready;
-    wheel.setAttribute('aria-label', active ? 'Steering wheel. Tilt phone or drag horizontally to steer.' : 'Steering wheel. Drag horizontally to steer.');
+    wheel.setAttribute('aria-label', active ? 'Steering wheel. Tilt phone or drag on or above the wheel to steer.' : 'Steering wheel. Drag on or above the wheel to steer.');
     tiltNotice.hidden = paused || !active || ready;
     text(tiltStatus, tiltPending ? 'Requesting motion access…' : tiltMessage || (active ? ready ? 'Tilt ready. Hold the phone comfortably and centre before driving.' : 'Waiting for motion data. Hold the phone upright; touch steering remains available.' : 'Touch steering works on all supported devices.'));
   };
@@ -358,6 +379,7 @@ async function boot(): Promise<void> {
   };
   const pause = (reason = 'Your car is waiting. Resume whenever you are ready.') => {
     if (!started) return;
+    if(walking){paused=true;walkingInput.enabled=false;walkingInput.clear();walkUI.inert=true;walkPaused.hidden=false;audio.pause();last=undefined;accumulator=0;saveClock();saveWeather();return;}
     if (paused) { stopService(); updateAssistance(); return; }
     pump.reset(); workshop.reset();
     setMore(false); cockpit.inert = true;
@@ -372,6 +394,7 @@ async function boot(): Promise<void> {
     if (!document.hidden && document.hasFocus()) (car.workshopAccess.status === 'ready' ? workshopStart : car.pumpAccess.status === 'ready' ? pumpStart : assistance.hidden ? (repair.hidden ? start : repair) : assistance).focus({ preventScroll: true });
   };
   const resume = () => {
+    if(walking){if(graphicsLost||document.hidden)return;paused=false;walkPaused.hidden=true;walkUI.inert=false;walkingInput.clear();walkingInput.enabled=true;last=undefined;accumulator=0;return;}
     if (graphicsLost || document.hidden || stranded() || servicing()) return;
     pump.reset(); workshop.reset(); pumpPanel.hidden = workshopPanel.hidden = true;
     started = true; paused = false; cockpit.inert = false; audio.start(); input.clear(); input.tilt.calibrate(); tiltMessage = ''; input.enabled = true; element('reset').hidden = true; overlay.hidden = true;
@@ -424,7 +447,23 @@ async function boot(): Promise<void> {
   // the brake. Activate on an owned pointer release; keep keyboard/AT click support.
   const bindControl = (button: HTMLButtonElement, activate: () => void) =>
     bindCockpitControl(button, activate, () => paused || graphicsLost, () => operationEpoch);
-  bindControl(more, () => { operationEpoch++; setMore(morePanel.hidden); });
+  const exitButton=element<HTMLButtonElement>('exit-car');
+  const canLeave=()=>{const p=parkedCar(),op=car.telemetry.operation,v=car.body.linvel();const q=car.body.rotation();return canExitCar(p,Math.hypot(v.x,v.z),1-2*(q.x*q.x+q.z*q.z),op);};
+  const updateExitButton=()=>{const p=parkedCar();exitButton.hidden=!isForecourt(p.progress,roadOffset(p.x,p.progress));exitButton.disabled=!canLeave();exitButton.title=canLeave()?'Leave car':'Stop, select P or parking brake, and switch off engine';};
+  const leaveCar=()=>{if(paused||graphicsLost||walking||!canLeave())return;
+    const p=parkedCar(),id=junctionAt(p.progress)?.id;if(id===undefined)return;
+    const fixed=walkObstacles(serviceArea(id).boxes),door=exitPoint(id,p,walkingObstacles(fixed));
+    if(!door){operationNotice='No space to leave car · Reposition';operationNoticeUntil=performance.now()+3000;updateHUD(car.telemetry);return;}
+    walkStation=id;fixedWalkObstacles=fixed;carDoor=door;walking={...door,yaw:p.yaw,pitch:0};scene.walking=walking;
+    cancelCruise();operationEpoch++;input.enabled=false;input.clear();input.tilt.invalidate();audio.pause();setMore(false);cockpit.hidden=true;cockpit.inert=true;mirrorGroup.hidden=true;
+    walkUI.hidden=false;walkUI.inert=false;walkingInput.clear();walkingInput.enabled=true;updateWalkUI();scene.render(car,true);drawGlass();
+  };
+  const enterCar=()=>{if(paused||!nearCar())return;
+    walking=undefined;walkStation=undefined;carDoor=undefined;scene.walking=undefined;walkingInput.enabled=false;walkingInput.clear();walkUI.hidden=true;cockpit.hidden=false;cockpit.inert=false;mirrorGroup.hidden=false;input.clear();input.enabled=true;audio.start();last=undefined;accumulator=0;scene.resize();scene.render(car,true);drawGlass();updateHUD(car.telemetry);updateRoute();updateExitButton();
+  };
+  exitButton.addEventListener('click',leaveCar);element('enter-car').addEventListener('click',enterCar);
+  element('walk-pause').addEventListener('click',()=>pause());element('walk-resume').addEventListener('click',resume);
+  bindControl(more, () => { operationEpoch++; updateExitButton();setMore(morePanel.hidden); });
   for (const button of selectors) bindControl(button, () => operate(button.dataset.selector as Selector));
   bindControl(ignition, () => operate('ignition'));
   bindControl(parkingBrake, () => operate('parking'));
@@ -464,8 +503,10 @@ async function boot(): Promise<void> {
   for (const button of equipmentButtons) bindControl(button, () => operateEquipment(button.dataset.equipment as EquipmentAction));
   bindControl(element<HTMLButtonElement>('quick-horn'), () => operateEquipment('horn'));
   window.addEventListener('keydown', e => {
+    if (walking) { if(!paused&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.code==='KeyF'){e.preventDefault();enterCar();} return; }
     if (e.repeat || e.defaultPrevented || paused || graphicsLost || e.ctrlKey || e.metaKey || e.altKey ||
       e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
+    if (e.code === 'KeyF') { e.preventDefault();leaveCar();return; }
     if (e.code === 'KeyV') { e.preventDefault(); cycleWipers(); return; }
     const actions: Record<string, Selector | 'ignition' | 'parking'> = {
       Digit1: 'P', Digit2: 'R', Digit3: 'N', Digit4: 'D', KeyP: 'P', KeyR: 'R', KeyN: 'N', KeyI: 'ignition', KeyB: 'parking'
@@ -502,7 +543,7 @@ async function boot(): Promise<void> {
   document.addEventListener('fullscreenchange', () => { input.clear(); pause('Display mode changed. Resume when ready.'); });
   scene.renderer.domElement.addEventListener('webglcontextlost', (e: Event) => {
     e.preventDefault(); graphicsLost = true; pause(); audio.pause(); paused = true; input.enabled = false; input.clear();
-    overlay.hidden = false; assistance.hidden = true; repair.hidden = true; pumpPanel.hidden = workshopPanel.hidden = true; title.textContent = 'Graphics interrupted'; menuText.textContent = 'Reload the page to restart the graphics engine.'; start.textContent = 'Reload required'; start.disabled = true;
+    walkPaused.hidden=true;walkUI.hidden=true;overlay.hidden = false; assistance.hidden = true; repair.hidden = true; pumpPanel.hidden = workshopPanel.hidden = true; title.textContent = 'Graphics interrupted'; menuText.textContent = 'Reload the page to restart the graphics engine.'; start.textContent = 'Reload required'; start.disabled = true;
   });
   scene.renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
   updateEquipment(); updateCruise(); scene.render(car); drawGlass(); updateHUD(car.telemetry, car.collisionTime > 0); updateWheel(car.telemetry); updatePerformance(); updateTiltUI();
@@ -522,7 +563,12 @@ async function boot(): Promise<void> {
         const progress = car.progress, recovery = car.recoveryCount;
         if (weather.precipitation === 'auto') { advanceWeather(conditions, STEP); car.setWeather(weather, conditions); }
         const weatherRisk = Math.max(conditions.intensity, conditions.wetness);
-        traffic.step({ progress, offset: roadOffset(car.body.translation().x, progress), speed: -car.body.linvel().z, signal: equipment.state.signal }, weatherRisk, conditions);
+        traffic.step({ progress, offset: roadOffset(car.body.translation().x, progress), speed: walking?0:-car.body.linvel().z, signal: equipment.state.signal,walker:walking }, weatherRisk, conditions);
+        if(walking && walkStation!==undefined){
+          const control=walkingInput.read(STEP);walking={...walking,yaw:walking.yaw+control.yaw,pitch:Math.max(-1.1,Math.min(1.1,walking.pitch+control.pitch))};
+          walking=moveWalk(walkStation,walking,control.forward,control.side,STEP,walkingObstacles(fixedWalkObstacles));scene.walking=walking;
+          if(clock.automatic)advanceClock(clock,STEP);if(clock.automatic||weather.precipitation==='auto')clockVisualElapsed+=STEP;accumulator-=STEP;continue;
+        }
         const vehicles = traffic.allVehicles();
         const surface = roadSurface(progress, offset());
         if (surface !== 'motorway' && cruise.state.active) cancelCruise();
@@ -544,7 +590,7 @@ async function boot(): Promise<void> {
       if ((clock.automatic || weather.precipitation === 'auto') && (clockVisualElapsed >= .1 || paused)) refreshClock();
       updateEquipment(); updateCruise(); scene.adapt(frameDt); updateWheel(car.telemetry); scene.render(car, recovered, frameDt);
       const rainIntensity = localRain();
-      if (audio.needsUpdate) {
+      if (!walking && audio.needsUpdate) {
         const p = car.body.translation(), v = car.body.linvel(), q = car.body.rotation();
         // Rotate the chassis-local +X axis into world space for stereo placement.
         const rightX = 1 - 2 * (q.y * q.y + q.z * q.z), rightZ = 2 * (q.x * q.z - q.w * q.y);
@@ -556,7 +602,7 @@ async function boot(): Promise<void> {
         });
         audio.update({ ...car.telemetry, throttle: car.telemetry.operation.running ? throttle : 0 }, { x: p.x, z: p.z, vx: v.x, vz: v.z, rightX: rightX / length, rightZ: rightZ / length }, sources, rainIntensity > 0, rainIntensity, conditions.wetness);
       }
-      if (!paused) { glass.step(frameDt, rainIntensity > 0, car.telemetry.speed, rainIntensity); drawGlass(); }
+      if (!paused && !walking) { glass.step(frameDt, rainIntensity > 0, car.telemetry.speed, rainIntensity); drawGlass(); }
     }
     if (paused && pumping()) {
       if (!document.hasFocus()) stopPump();
@@ -578,7 +624,7 @@ async function boot(): Promise<void> {
     }
     hudTime += Math.min(frameDt, .1);
     if (hudTime >= .1) {
-      hudTime = 0; if (!paused) { updateHUD(car.telemetry, car.collisionTime > 0); updateRoute(); } updatePerformance(); updateTiltUI();
+      hudTime = 0; if (!paused) { if(walking)updateWalkUI();else {updateHUD(car.telemetry, car.collisionTime > 0); updateRoute();updateExitButton();} } updatePerformance(); updateTiltUI();
     }
   });
 }

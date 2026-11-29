@@ -1,3 +1,4 @@
+import { kioskRoof } from './kiosk.ts';
 import { serviceAreaIds, serviceAreaRoofs } from './service-area.ts';
 
 /** Roof volumes in global coordinates, independent of the floating origin. */
@@ -9,7 +10,7 @@ export interface RainPoint { x: number; y: number; progress: number }
 
 /** The camera-relative rain volume extends less than 40 m in any direction. */
 export function rainSheltersNear(progress: number): RainShelter[] {
-  return serviceAreaIds(progress - 60, progress + 60).flatMap(id => serviceAreaRoofs(id).map(roof => ({
+  return serviceAreaIds(progress - 60, progress + 60).flatMap(id => [...serviceAreaRoofs(id), kioskRoof(id)].map(roof => ({
     x: roof.x, progress: roof.progress, cos: Math.cos(roof.yaw), sin: Math.sin(roof.yaw),
     halfWidth: roof.width / 2, halfLength: roof.length / 2, top: roof.y + roof.height / 2,
   })));

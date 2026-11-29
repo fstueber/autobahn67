@@ -56,6 +56,7 @@ export interface TrafficPlayer {
   /** Signed derivative of progress, positive along the player's normal carriageway. */
   readonly speed: number;
   readonly signal?: Signal;
+  readonly walker?: { x:number; progress:number };
 }
 interface Lane {
   direction: Direction;

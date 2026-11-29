@@ -20,7 +20,7 @@
     <section class="cockpit" aria-label="Driving controls">
       <div class="driving-row">
         <button type="button" id="quick-left" class="indicator" data-equipment="left" aria-label="Left turn indicator" aria-pressed="false" title="Left indicator"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5 7 12l7 7M7 12h14"/></svg></button>
-      <div id="wheel" class="wheel-control" aria-label="Steering wheel. Drag horizontally to steer.">
+      <div id="wheel" class="wheel-control" aria-label="Steering wheel. Drag on or above the wheel to steer.">
         <svg id="wheel-art" viewBox="0 0 220 220" aria-hidden="true">
           <defs><linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#59616a"/><stop offset=".24" stop-color="#242b32"/><stop offset=".75" stop-color="#10161c"/><stop offset="1" stop-color="#454e57"/></linearGradient><linearGradient id="spoke" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#9aa5af"/><stop offset="1" stop-color="#323d47"/></linearGradient></defs>
           <circle cx="110" cy="110" r="93" fill="none" stroke="#090d11" stroke-width="29"/>
@@ -85,6 +85,7 @@
         </div>
         <div class="more-actions" role="group" aria-label="Game options">
           <button id="pause" type="button" aria-label="Settings and pause">Settings / pause</button>
+          <button type="button" id="exit-car" hidden>Leave car</button>
           <button type="button" id="service-panel-tab" aria-label="Service and roadside assistance">Service</button>
         </div>
         <div class="console-status" aria-label="Vehicle messages">
@@ -108,8 +109,13 @@
       </section>
     </section>
 
+    <section id="walk-ui" class="walk-ui" aria-label="Walking controls" hidden>
+      <div class="walk-info"><strong id="walk-location">Service area</strong><span id="walk-product" hidden></span><span id="walk-hint">Walk to the kiosk · Drag the view to look around</span></div>
+      <div class="walk-row"><div class="walk-pad" role="group" aria-label="Walk"><button data-walk="forward" aria-label="Walk forward">↑</button><button data-walk="left" aria-label="Walk left">←</button><button data-walk="back" aria-label="Walk backward">↓</button><button data-walk="right" aria-label="Walk right">→</button></div><button id="enter-car" disabled>Enter car</button><button id="walk-pause">Pause</button></div>
+    </section>
+    <section id="walk-paused" class="overlay" aria-label="Walking paused" hidden><div class="menu"><h2>Taking a break</h2><p>Return to your car to continue driving.</p><button id="walk-resume">Resume walking</button></div></section>
     <section class="overlay" id="overlay" aria-label="Game menu">
-      <div class="menu"><div class="eyebrow">DRIVING EXPERIENCE / VERSION 0.4.12+rain.1 · MOTORWAY INCIDENTS</div><h1 id="menu-title">The road<br/>is yours<span>.</span></h1><p id="menu-text">Three lanes. Overtaking traffic. Check your mirrors, manage your fuel and maintain your car at service areas.</p><button id="start" type="button" disabled>Preparing your car…</button><button id="reset" type="button" hidden aria-label="Return to road" title="Return to road">Return to road</button><button id="assistance" type="button" hidden>Roadside assistance · +5 L</button><button id="repair" type="button" hidden>Emergency repair</button><section id="pump-panel" class="pump-panel" hidden aria-labelledby="pump-title">
+      <div class="menu"><div class="eyebrow">DRIVING EXPERIENCE / VERSION 0.4.13+cockpit.1 · KIOSK & PEDESTRIANS</div><h1 id="menu-title">The road<br/>is yours<span>.</span></h1><p id="menu-text">Three lanes. Overtaking traffic. Check your mirrors, manage your fuel and maintain your car at service areas.</p><button id="start" type="button" disabled>Preparing your car…</button><button id="reset" type="button" hidden aria-label="Return to road" title="Return to road">Return to road</button><button id="assistance" type="button" hidden>Roadside assistance · +5 L</button><button id="repair" type="button" hidden>Emergency repair</button><section id="pump-panel" class="pump-panel" hidden aria-labelledby="pump-title">
           <h2 id="pump-title">Petrol pump</h2><p id="pump-message" role="status"></p>
           <div id="pump-controls" hidden><div class="pump-meters"><div><small>DELIVERED</small><strong><span id="pump-delivered">0.00</span> L</strong></div><div><small>TANK</small><strong><span id="pump-tank">12.0</span> / 50 L</strong></div></div>
           <progress id="pump-progress" max="1" value="0" aria-label="Refuelling progress"></progress>
@@ -145,7 +151,7 @@
           <label class="setting audio-slider" for="audio-traffic"><span>Traffic <output id="audio-traffic-value" for="audio-traffic">55%</output></span><input type="range" id="audio-traffic" min="0" max="100" step="5" value="55"/></label>
           <label class="setting audio-slider" for="audio-effects"><span>Road & effects <output id="audio-effects-value" for="audio-effects">55%</output></span><input type="range" id="audio-effects" min="0" max="100" step="5" value="55"/></label>
         </div><p id="audio-status" class="settings-status" role="status">Sound starts when you start or resume driving.</p>
-      </details><div class="menu-hint">Touch: drag the wheel and hold the pedals<br/>Tap More for Quick (wipers, horn, cruise cancel), Drive, Lights, Cruise, Settings / pause and Service. More leaves driving active; Settings or Service pauses the game. Return-to-road is in the pause menu.<br/>Release the accelerator to select P/R/N/D; stop for P, R or D. Stop in P or N and hold the brake to switch the engine off or on.<br/>Keyboard: arrows or WASD · 1–4: P/R/N/D (also P/R/N keys) · I: ignition · B: parking brake · Q/E: indicators · X: hazards · L/K: low/high beam · H: horn · V: wipers · Esc: pause</div></div>
+      </details><div class="menu-hint">Touch: drag on or above the wheel and hold the pedals<br/>Tap More for Quick (wipers, horn, cruise cancel), Drive, Lights, Cruise, Settings / pause and Service. More leaves driving active; Settings or Service pauses the game. Return-to-road is in the pause menu.<br/>Release the accelerator to select P/R/N/D; stop for P, R or D. Stop in P or N and hold the brake to switch the engine off or on.<br/>Keyboard: arrows or WASD · 1–4: P/R/N/D (also P/R/N keys) · I: ignition · B: parking brake · Q/E: indicators · X: hazards · L/K: low/high beam · H: horn · V: wipers · F: leave/enter car at service area · Esc: pause<br/>On foot: WASD to walk, arrow left/right or drag to look around.</div></div>
     </section>
   </main>
   <script type="module" src="/src/main.ts"></script>

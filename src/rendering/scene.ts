@@ -1,3 +1,7 @@
+import { PedestrianModels } from './pedestrians.ts';
+import { kioskPoint, type WalkPose } from '../core/kiosk.ts';
+import { roadOffset } from '../core/driving.ts';
+import { junctionAt } from '../core/road-network.ts';
 import { rainSheltered, rainSheltersNear } from '../core/rain-shelter.ts';
 import { cycleWeatherProfile, mixColor, type SolarState } from '../core/day-night.ts';
 import { WetRoadEffects } from './wet-road.ts';
@@ -11,7 +15,7 @@ import type { Quality } from '../core/mobile.ts';
 import { createSky } from './environment.ts';
 import { Highway } from '../world/highway.ts';
 import { TrafficModels } from './traffic-models.ts';
-import type { Traffic } from '../traffic/traffic.ts';
+import type { Traffic, TrafficVehicle } from '../traffic/traffic.ts';
 import { DrivingMirrors } from './mirrors.ts';
 import type { MirrorQuality } from '../core/mirrors.ts';
 
@@ -22,6 +26,9 @@ export class DrivingScene {
   private readonly camera = new THREE.PerspectiveCamera(57, 1, 0.08, 850);
   private readonly highway: Highway;
   private readonly trafficModels: TrafficModels;
+  private readonly people: PedestrianModels;
+  private readonly shopLight = new THREE.PointLight(0xffe8bf, 90, 20, 1.6);
+  walking: WalkPose | undefined;
   trafficCount = 0;
   private readonly mirrors: DrivingMirrors;
   private readonly sky = createSky();
@@ -58,6 +65,7 @@ export class DrivingScene {
     for (const lamp of this.headlamps) { lamp.visible = false; this.scene.add(lamp, lamp.target); }
     this.highway = new Highway(this.scene);
     this.trafficModels = new TrafficModels(this.scene);
+    this.people = new PedestrianModels(this.scene); this.shopLight.visible=false; this.scene.add(this.shopLight);
     this.mirrors = new DrivingMirrors(host, this.renderer);
     this.rain = new DrivingRain(this.scene);
     this.wetRoad = new WetRoadEffects(this.scene);
@@ -84,6 +92,7 @@ export class DrivingScene {
     this.camera.quaternion.setFromEuler(this.yaw);
     this.eye.set(-0.34, 0.72, -0.13).applyQuaternion(this.rotation);
     this.camera.position.copy(this.position).add(this.eye);
+    if(this.walking){this.camera.position.set(this.walking.x,1.68,car.worldOrigin-this.walking.progress);this.camera.rotation.set(this.walking.pitch,this.walking.yaw,0,'YXZ');}
     this.sky.position.copy(this.camera.position);
     const eyeProgress = car.worldOrigin - this.camera.position.z;
     const roofs = rainSheltersNear(eyeProgress);
@@ -98,15 +107,19 @@ export class DrivingScene {
     this.highway.update(car.progress, car.worldOrigin);
     const vehicles = this.traffic.sampleScene(car.progress);
     this.trafficCount = vehicles.length;
-    this.trafficModels.update(vehicles, car.worldOrigin);
+    const parked:TrafficVehicle = {id:'player-parked',kind:'sedan',direction:1,lane:0,progress:car.progress,offset:roadOffset(p.x,car.progress),poseYaw:this.yaw.y,speed:0,color:0x567e9b,profile:{desiredSpeed:1,acceleration:1,comfortableBraking:2,headway:2,minimumGap:2,emergencyBraking:6},acceleration:0,braking:false};
+    this.trafficModels.update(this.walking?[parked,...vehicles]:vehicles, car.worldOrigin);
+    this.people.update(this.traffic.stations.pedestrians,car.worldOrigin);
+    const junction=junctionAt(eyeProgress);this.shopLight.visible=!!junction && Math.abs(eyeProgress-junction.serviceStart-160)<45;
+    if(junction&&this.shopLight.visible){const shop=kioskPoint(junction.id,0,0);this.shopLight.position.set(shop.x,3.8,car.worldOrigin-shop.progress);}
     this.wetRoad.update(vehicles, car.progress, car.worldOrigin, dt, this.performance.scale, this.weather.night, this.weather.wetness > 0, this.darkness, this.weather.wetness);
     if (refreshMirrors) this.mirrors.invalidate();
     this.rain.mesh.visible = false; // Camera-relative rain is only in the forward view.
-    this.mirrors.update(this.scene, this.position, this.yaw.y, this.performance.scale, performance.now() / 1000);
+    if(!this.walking) this.mirrors.update(this.scene, this.position, this.yaw.y, this.performance.scale, performance.now() / 1000);
     this.rain.mesh.visible = this.weather.rain;
-    if (this.weather.rain) this.rain.update(this.camera, dt, this.performance.scale, this.weather.night, car.telemetry.speed, this.darkness, this.weather.intensity, car.worldOrigin, roofs);
+    if (this.weather.rain) this.rain.update(this.camera, dt, this.performance.scale, this.weather.night, this.walking?0:car.telemetry.speed, this.darkness, this.weather.intensity, car.worldOrigin, roofs);
     this.renderer.render(this.scene, this.camera);
-    this.mirrors.composite();
+    if(!this.walking) this.mirrors.composite();
   }
   setWeather(settings: Readonly<WeatherSettings>, solar?: SolarState, refreshMirrors = true, conditions?: Readonly<WeatherConditions>): void {
     const profile = this.weather = solar ? cycleWeatherProfile(settings, solar, conditions) : weatherProfile(settings, conditions);

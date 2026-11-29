@@ -100,7 +100,7 @@ export class TrafficModels {
     ];
     for (const [type, geometry, material] of specs) {
       const maxParts = Math.max(...Object.values(MODELS).map(parts => parts.filter(p => p.type === type).length));
-      const mesh = new THREE.InstancedMesh(geometry, material, MAX_SCENE_TRAFFIC * maxParts);
+      const mesh = new THREE.InstancedMesh(geometry, material, (MAX_SCENE_TRAFFIC + 1) * maxParts);
       mesh.count = 0;
       // Streaming changes world positions each frame; static bounding spheres would become stale.
       mesh.frustumCulled = false;
@@ -118,7 +118,7 @@ export class TrafficModels {
   }
   update(vehicles: readonly TrafficVehicle[], origin: number): void {
     for (const mesh of this.batches.values()) mesh.count = 0;
-    for (let i = 0; i < Math.min(vehicles.length, MAX_SCENE_TRAFFIC); i++) {
+    for (let i = 0; i < Math.min(vehicles.length, MAX_SCENE_TRAFFIC + 1); i++) {
       const vehicle = vehicles[i];
       const pose = trafficPose(vehicle, origin);
       this.root.position.set(pose.x, .025, pose.z);

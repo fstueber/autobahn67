@@ -54,14 +54,14 @@ test('initializes, accelerates, pauses, resumes and resets', async ({ page }) =>
   expect(errors).toEqual([]);
 });
 
-test('touch steering and accelerator can be held simultaneously', async ({ page, context }, info) => {
+for (const above of [false, true]) test(`touch steering ${above ? 'above' : 'on'} the wheel and accelerator can be held simultaneously`, async ({ page, context }, info) => {
   test.skip(info.project.name !== 'mobile-chromium', 'Requires a mobile Chromium touch context.');
   await page.goto('/');
   await page.getByRole('button', { name: /Start driving/ }).tap();
   const wheel = (await page.locator('#wheel').boundingBox())!;
   const gas = (await page.locator('#gas').boundingBox())!;
   const cdp = await context.newCDPSession(page);
-  const w = { x: wheel.x + wheel.width * .35, y: wheel.y + wheel.height * .35, id: 1 };
+  const w = { x: wheel.x + wheel.width * .35, y: above ? wheel.y - 60 : wheel.y + wheel.height * .35, id: 1 };
   const g = { x: gas.x + gas.width / 2, y: gas.y + gas.height / 2, id: 2 };
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [w] });
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [w, g] });
@@ -99,6 +99,53 @@ test('cockpit controls remain reachable on compact mobile viewports', async ({ p
       expect(control.width).toBeGreaterThanOrEqual(44);
       expect(control.visibleHeight).toBeGreaterThanOrEqual(44);
     }
+  }
+});
+
+test('mouse steering starts above the wheel and releases outside the target', async ({ page }) => {
+  await startControlScenario(page);
+  const wheel = (await page.locator('#wheel').boundingBox())!;
+  const x = wheel.x + wheel.width / 2, y = wheel.y - 60;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  try {
+    await expect(page.locator('#wheel')).toHaveClass(/held/);
+    await page.mouse.move(x + wheel.width / 2 + 24, y - 20);
+    await expect.poll(async () => page.locator('#wheel-art').evaluate(el =>
+      Number.parseFloat((el as SVGElement).style.transform.replace('rotate(', '')) || 0)).toBeGreaterThan(5);
+  } finally { await page.mouse.up(); }
+  await expect(page.locator('#wheel')).not.toHaveClass(/held/);
+});
+
+test('invisible steering extension leaves other controls and menus reachable', async ({ page }) => {
+  await loadCockpitFixture(page);
+  for (const [width,height] of cockpitSizes) {
+    await page.setViewportSize({width,height});
+    const issues = await page.evaluate(() => {
+      const wheel = document.getElementById('wheel')!, r = wheel.getBoundingClientRect();
+      const x = r.x+r.width/2, y = r.top-60;
+      const hit = (x:number,y:number) => document.elementFromPoint(x,y);
+      const issues:string[] = [];
+      if (hit(x,y)?.closest('#wheel') !== wheel) issues.push('missing upper target');
+      const panel = document.getElementById('more-panel')!;
+      panel.hidden = false;
+      const overlap = panel.getBoundingClientRect();
+      const left = Math.max(r.left-12,overlap.left), right = Math.min(r.right+12,overlap.right);
+      const top = Math.max(r.top-96,overlap.top), bottom = Math.min(r.top,overlap.bottom);
+      if (left < right && top < bottom && !hit((left+right)/2,(top+bottom)/2)?.closest('#more-panel')) issues.push('steering covers More');
+      panel.hidden = true;
+      const cockpit = wheel.closest<HTMLElement>('.cockpit')!;
+      cockpit.hidden = true;
+      if (hit(x,y)?.closest('#wheel')) issues.push('steering active while walking');
+      cockpit.hidden = false;
+      const overlay = document.getElementById('overlay')!;
+      overlay.hidden = false;
+      if (hit(x,y)?.closest('#wheel')) issues.push('steering active while paused');
+      overlay.hidden = true;
+      return issues;
+    });
+    expect(issues, `${width}x${height}`).toEqual([]);
+    expect(await primaryIssues(page)).toEqual([]);
   }
 });
 

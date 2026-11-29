@@ -1,3 +1,4 @@
+import { kioskBoxes, kioskPoint, kioskPose } from './kiosk.ts';
 import { roadSlope } from './driving.ts';
 import { roadX } from './guardrails.ts';
 import { FIRST_EXIT, SERVICE_INTERVAL, RAMP_LENGTH, junction, FORECOURT_START, FORECOURT_END } from './road-network.ts';
@@ -12,7 +13,7 @@ export interface FuelBay { id: string; progress: number; x: number; yaw: number;
 export type RepairBay = FuelBay;
 export interface FacilitySign { progress: number; x: number; y: number; yaw: number; width: number; height: number; text: string }
 export interface ServiceArea { id: number; boxes: FacilityBox[]; bays: FuelBay[]; repairBays: RepairBay[]; carParking: FuelBay[]; truckParking: FuelBay[]; signs: FacilitySign[] }
-export const STATION_MAX_SOLIDS = 16;
+export const STATION_MAX_SOLIDS = 32;
 /** Enumerate intersecting station footprints; no facilities on opposite carriageway. */
 export function serviceAreaIds(from: number, to: number): number[] {
   if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return [];
@@ -78,10 +79,7 @@ export function serviceArea(id: number): ServiceArea {
       for (const edge of [-1, 1]) line(`bay-end-${d}-${side}-${edge}`, d + edge * 4, offset, 3.6, .12, 0xe5c76e);
     }
   }
-  box('shop', 160, 66, 2.1, 10, 4.2, 26, 0xc8c3b6, true);
-  box('shop-roof', 160, 66, 4.27, 10.4, .24, 26.4, 0x43535a);
-  for (const d of [151, 169]) box(`window-${d}`, d, 60.94, 1.7, .08, 2.0, 6, 0x426477);
-  box('door', 160, 60.91, 1.25, .10, 2.5, 2.4, 0x344b56);
+  boxes.push(...kioskBoxes(id));
   // Separate parking from the pump manoeuvring aisles. Car spaces are
   // perpendicular, truck spaces longitudinal with forward-only departure.
   const carParking = Array.from({ length: 6 }, (_, i): FuelBay => ({
@@ -112,6 +110,7 @@ export function serviceArea(id: number): ServiceArea {
   for (let d = 108; d <= 216; d += 12) line(`guide-${d}`, d, 37, .12, 4);
   signs.push({ ...pose(133.7, 49), y: 5.28, width: 8, height: .62, text: 'TANKSTELLE' });
   signs.push({ ...pose(146.6, 66), y: 3.55, width: 8, height: .85, text: 'SHOP · BISTRO' });
+  signs.push({ ...kioskPoint(id,-5.06,0), yaw:kioskPose(id).yaw-Math.PI/2,y:3.35,width:4,height:.65,text:'KIOSK' });
   return { id, boxes, bays, repairBays: repairBays(id), carParking, truckParking, signs };
 }
 /** Position and orientation in a bay's own coordinate frame. The entire

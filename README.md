@@ -1,6 +1,6 @@
 # Autobahn Unlimited
 
-A mobile-first browser driving adventure. Version 0.4.12 introduces [Motorway Incidents](docs/motorway-incidents.md): temporary breakdowns, lane obstructions and traffic queues. Living service areas include AI parking, truck stops and workshop visitors. It features a minimal single-row cockpit and retains **Heavy Rain & Traffic Skids**, which adds occasional AI skids in heavy rainfall, alongside automatic weather, gradual road drying and weather-aware adaptive cruise. Select Clear, Rain, Heavy rain or Automatic weather independently of the day/night cycle. The minimal cockpit, windscreen wipers, wet-road effects, petrol pumps, repair workshops, traffic, mirrors and sound remain available. The first service exit is at 800 m, repeating every 4.8 km. See [Heavy Rain & Traffic Skids](docs/heavy-rain.md), [Dynamic Weather](docs/dynamic-weather.md), [Day/Night Cycle](docs/day-night.md) and [Weather & Lighting](docs/weather.md).
+A mobile-first browser driving adventure. Version 0.4.13 introduces [Kiosk and pedestrians](docs/kiosk.md): walk around service areas, visit the shop and inspect products. [Motorway Incidents](docs/motorway-incidents.md) include temporary breakdowns, lane obstructions and traffic queues. Living service areas include AI parking, truck stops and workshop visitors. It features a minimal single-row cockpit and retains **Heavy Rain & Traffic Skids**, which adds occasional AI skids in heavy rainfall, alongside automatic weather, gradual road drying and weather-aware adaptive cruise. Select Clear, Rain, Heavy rain or Automatic weather independently of the day/night cycle. The minimal cockpit, windscreen wipers, wet-road effects, petrol pumps, repair workshops, traffic, mirrors and sound remain available. The first service exit is at 800 m, repeating every 4.8 km. See [Heavy Rain & Traffic Skids](docs/heavy-rain.md), [Dynamic Weather](docs/dynamic-weather.md), [Day/Night Cycle](docs/day-night.md) and [Weather & Lighting](docs/weather.md).
 
 ## Start locally
 
@@ -28,7 +28,7 @@ npm run test:browser     # builds fresh dist and starts its own preview server
 
 | Action | Touch | Keyboard |
 | --- | --- | --- |
-| Steer | Drag the wheel horizontally or opt into tilt | Left/right or A/D |
+| Steer | Drag horizontally on or above the wheel, or opt into tilt | Left/right or A/D |
 | Accelerate | Hold GAS | Up or W |
 | Brake | Hold BRAKE | Down, S or Space |
 | Select P/R/N/D | Release GAS and tap the selector in More → Drive (stop for P/R/D) | Release W/Up and press 1/2/3/4 (or P/R/N) |

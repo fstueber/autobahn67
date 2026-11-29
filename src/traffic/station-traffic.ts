@@ -1,3 +1,5 @@
+import { walkObstacles, type Obstacle } from '../core/walking.ts';
+import { startShopVisit, stepShopVisit, type ShopVisit, type Pedestrian } from './pedestrians.ts';
 import { STEP, LANE_WIDTH, roadOffset } from '../core/driving.ts';
 import { roadX } from '../core/guardrails.ts';
 import { FIRST_EXIT, SERVICE_INTERVAL, junction, serviceSection } from '../core/road-network.ts';
@@ -11,7 +13,7 @@ const WAIT_AT = 112, MERGE_GATE = 475, MERGE_AT = 520;
 const PROFILE = { desiredSpeed: 85/3.6, acceleration: 1.4, comfortableBraking: 2, headway: 1.8, minimumGap: 2, emergencyBraking: 7 };
 type RoadPhase = 'incoming' | 'waiting' | 'approach' | 'fuel' | 'leave' | 'exit' | 'merge';
 type Phase = RoadPhase | 'visit-in' | 'visit-stay' | 'visit-out';
-interface Visitor { car: TrafficVehicle; phase: Phase; bay?: FuelBay; timer: number; yieldTime: number; visit?: VisitDestination; route?: VisitPoint[]; distance?: number }
+interface Visitor { car: TrafficVehicle; phase: Phase; bay?: FuelBay; timer: number; yieldTime: number; visit?: VisitDestination; route?: VisitPoint[]; distance?: number; shopper?: ShopVisit; shoppingStarted?: boolean }
 const smooth = (t: number) => { const x = Math.max(0, Math.min(1,t)); return x*x*(3-2*x); };
 const blend = (a:number,b:number,d:number,from:number,to:number) => a+(b-a)*smooth((d-from)/(to-from));
 const offsetOf = (b: FuelBay) => roadOffset(b.x,b.progress);
@@ -38,6 +40,21 @@ export function stationOffset(start: number, d: number, phase: RoadPhase, bay?: 
  * The motorway simulation remains authoritative after a safe merge. */
 export class StationTraffic {
   private visitors: Visitor[] = [];
+  private walkingObstacles: Obstacle[] = [];
+  get pedestrians(): Pedestrian[] { return this.visitors.flatMap(v=>v.shopper && v.shopper.phase!=='done' ? [v.shopper.person] : []); }
+  private pedestrianObstacles(player:TrafficPlayer):Obstacle[] {
+    return [...this.walkingObstacles,...this.visitors.map(v=>{const p=trafficPose(v.car,0);return {x:p.x,progress:v.car.progress,yaw:p.yaw,width:VEHICLE_WIDTH[v.car.kind],length:VEHICLE_LENGTH[v.car.kind]};}),{x:roadX(player.progress,player.offset),progress:player.progress,yaw:0,width:2.1,length:4.8}];
+  }
+  private updateShopVisitors(player:TrafficPlayer):void {
+    if(this.stationId===undefined)return;
+    const candidates=this.visitors.filter(v=>v.phase==='visit-stay'&&v.visit?.kind==='parking');
+    if(!candidates.length)return;
+    const obstacles=this.pedestrianObstacles(player);
+    for(const v of candidates){
+      if(!v.shoppingStarted){v.shoppingStarted=true;const p=trafficPose(v.car,0);v.shopper=startShopVisit(this.stationId,{x:p.x,progress:v.car.progress,yaw:p.yaw,width:VEHICLE_WIDTH[v.car.kind],length:VEHICLE_LENGTH[v.car.kind]},obstacles,v.car.id,Number(v.visit!.bay.id.split('-').at(-1)));}
+      if(v.shopper)stepShopVisit(this.stationId,v.shopper,STEP,obstacles);
+    }
+  }
   private stationId: number | undefined;
   private start = 0;
   private bays: FuelBay[] = [];
@@ -63,7 +80,7 @@ export class StationTraffic {
   }
   private load(id:number,player:TrafficPlayer):void {
     this.stationId=id; this.start=junction(id).serviceStart;
-    const area=serviceArea(id); this.bays=area.bays; this.repairBays=area.repairBays;
+    const area=serviceArea(id); this.walkingObstacles=walkObstacles(area.boxes); this.bays=area.bays; this.repairBays=area.repairBays;
     this.carParking=area.carParking; this.truckParking=area.truckParking; this.destinations=visitDestinations(area);
     this.preferVisit=false; this.visitDelay=20; this.visitCursor=0;
     this.random=seededRandom(this.seed^Math.imul(id+1,0x9e3779b1));
@@ -101,6 +118,7 @@ export class StationTraffic {
     };
     // TrafficPlayer does not expose heading; use a conservative square envelope.
     if(overlaps(roadX(player.progress,player.offset),-player.progress,0,2.4,2.4)) return true;
+    if(this.pedestrians.some(p=>overlaps(p.x,-p.progress,0,.45,.45)) || player.walker && overlaps(player.walker.x,-player.walker.progress,0,.5,.5))return true;
     return this.visitors.some(o=>{ if(o===v)return false; const p=trafficPose(o.car,0); return overlaps(p.x,p.z,p.yaw,VEHICLE_WIDTH[o.car.kind]/2,VEHICLE_LENGTH[o.car.kind]/2); });
   }
   private startVisit(player:TrafficPlayer):boolean {
@@ -116,7 +134,7 @@ export class StationTraffic {
         this.visitors.push(this.createVisit(d,false));this.visitCursor=(index+1)%this.destinations.length;this.visitDelay=20;return true;
       }
     }
-    const done=this.visitors.find(v=>v.phase==='visit-stay'&&v.timer<=0);
+    const done=this.visitors.find(v=>v.phase==='visit-stay'&&v.timer<=0&&(!v.shopper||v.shopper.phase==='done'));
     if(done) { done.phase='visit-out'; done.route=visitRoute(this.start,done.visit!,true); done.distance=0; return true; }
     return false;
   }
@@ -165,6 +183,7 @@ export class StationTraffic {
     const id=Math.round((player.progress-FIRST_EXIT-200)/SERVICE_INTERVAL);
     if(Math.abs(player.progress-junction(id).serviceStart)>1100) { this.stationId=undefined; this.visitors=[]; return []; }
     if(id!==this.stationId) this.load(id,player);
+    this.updateShopVisitors(player);
     this.assignmentDelay=Math.max(0,this.assignmentDelay-STEP);
     this.visitDelay=Math.max(0,this.visitDelay-STEP);
     const merged:TrafficVehicle[]=[];
