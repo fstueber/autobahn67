@@ -1,5 +1,5 @@
 import type { Precipitation, WeatherConditions } from './weather.ts';
-import { weatherFraction } from './weather.ts';
+import { fixedWeather, weatherFraction } from './weather.ts';
 
 export const DYNAMIC_WEATHER_KEY = 'autobahn-unlimited.dynamic-weather.v1';
 const DEFAULT_SEED = 2048;
@@ -28,7 +28,8 @@ export function selectPrecipitation(state: DynamicWeather, mode: Precipitation):
     state.target = state.intensity >= .73 ? 1 : state.intensity >= .2 ? .45 : 0;
     state.remaining = 75;
   } else {
-    state.intensity = state.wetness = state.target = Number(mode === 'rain');
+    const fixed = fixedWeather(mode);
+    state.intensity = state.target = fixed.intensity; state.wetness = fixed.wetness;
     state.remaining = 75;
   }
 }

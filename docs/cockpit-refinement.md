@@ -1,23 +1,23 @@
-# Unified cockpit
+# Minimal cockpit
 
-Version 0.4.3+cockpit.9 replaces the accumulated absolute-position cockpit layouts with a single bottom-aligned grid. The car retains its Balu steering wheel, metallic pedals and dark instrument housing. The windscreen contains only the three live mirrors and a settings gear button; decorative pillars, roof, bonnet and other floating controls are removed.
+Version 0.4.9+cockpit.1 replaces the three-zone console with a single bottom row in landscape. The exact visual and DOM order is left indicator, Balu steering wheel, right indicator, compact speed/fuel/gear dashboard, More, brake, gas. Only mirrors and weather effects remain in the windscreen. The dashboard is always visible; the previous gauge toggle and analogue dials have been removed.
 
 ## Layout
 
-Landscape uses three non-overlapping columns: steering wheel, centre console and brake/gas pedals. The wheel and pedals have independent pointer ownership. The centre console contains the speedometer, rev counter, gear, cruise status, indicator and headlight lamps, trip distance, fuel gauge, range, average consumption, vehicle condition, coolant temperature and warning messages. Optional FPS diagnostics and tilt notifications are also inside it. Mobile uses digital readings; desktop additionally displays analogue dials and larger touch targets. In portrait the same centre console spans the width above the steering and pedal zones. The console is bottom-aligned, accounts for safe-area insets and uses normal grid flow rather than individually positioned controls.
+Landscape is the primary layout. Desktop uses the same row with larger controls. Portrait uses two rows: the wheel and indicator buttons above the dashboard, More and pedals. The cockpit respects safe-area insets, and interactive targets are at least 44 CSS pixels. No decorative dashboard surface is drawn over the road.
 
-## Controls
+## More panel
 
-All banks are folded initially. Tap Quick, Drive, Lights or Cruise to open one bank; tapping again closes it. Switching banks does not change vehicle state. Quick provides the two indicators, horn and cruise cancellation. These shortcuts are intentionally folded with the other banks instead of taking a permanent extra row on small phones. The gauge button remains accessible in every bank state and hides/restores the speed cluster only. Fuel, condition and warnings remain visible. Hidden telemetry continues updating; visibility is session-local.
+More toggles a scrollable, non-modal panel immediately above the driving row. The simulation remains active and the primary driving controls never move. This permits simultaneous braking and transmission or ignition operation. Only one of Quick (horn, cruise cancel, wipers), Drive (selector, ignition, parking brake), Lights (hazard and beams) and Cruise (mode, set, resume, cancel, adjustment) is expanded at a time. Settings / pause and Service open the existing pause dialog; More closes when the game pauses. Escape remains the pause/resume shortcut.
 
-The Service button opens the pause/service dialog, with the existing contextual fuel-pump or workshop interface and roadside assistance. Return to road is available inside that dialog rather than on the windscreen; it preserves existing fuel and condition recovery semantics. The settings gear pauses and expands Driving settings. Escape and Resume drive retain their previous meaning. All keyboard driving shortcuts and parking/ignition interlocks are unchanged.
+Detailed RPM, trip, range, fuel consumption, headlight and vehicle condition readings are available under Vehicle information. Cruise and weather status, frame diagnostics and full warnings appear in More. Critical warnings and interlock notices have concise headings in the permanent dashboard. Telemetry continues to update when hidden. Left and right indicator buttons are always available; their illuminated state follows the actual blink phase.
 
-## Implementation and validation
+## Implementation
 
-- `index.html`: semantic regions, stable telemetry and action IDs, four control banks, one windscreen settings button.
-- `src/styles.css`: shared responsive grid, transparent mirror apertures, compact digital mobile and larger desktop instruments. Menu and service styles are retained.
-- `src/main.ts`: bank switching and paused service/settings routing.
-- `src/core/cockpit.ts`: shared bank-state logic; `src/input/dashboard.ts` retains native dashboard toggle activation.
-- `tests/browser/drive.spec.ts`: screen bounds, hit targets, non-overlap, warning placement, service/settings and recovery routes, bank state and visibility. Dedicated live mirror coverage is retained.
+- `index.html` and `src/styles.css`: one responsive driving grid, scrollable disclosure, existing transparent mirror apertures and pause/service menus.
+- `src/input/dashboard.ts`: More disclosure, pointer ownership and keyboard activation.
+- `src/core/cockpit.ts`: bank state and compact warning labels.
+- `src/main.ts`: existing simulation bindings; More is closed and cockpit made inert while paused.
+- `tests/browser/drive.spec.ts` and `weather.spec.ts`: updated primary layout and secondary control paths, including live-control and mirror regressions.
 
-The change does not modify Three.js rendering, Rapier physics, traffic, audio, fuel, repairs or other simulation models. Full runtime integration still requires npm dependencies and local gameplay testing.
+Vehicle physics, weather, AI, sound, fuel and service semantics are unchanged. Full integration testing requires the npm dependencies.

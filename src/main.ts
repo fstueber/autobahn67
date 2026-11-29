@@ -9,8 +9,9 @@ import { RefuellingSession } from './core/refuelling.ts';
 import type { FuelAmount, PumpStatus } from './core/refuelling.ts';
 import { fuelBayAt, repairBayAt } from './core/service-area.ts';
 import { roadSurface, isForecourt } from './core/road-network.ts';
-import { dialAngle, toggleCockpitBank } from './core/cockpit.ts';
+import { compactWarning, toggleCockpitBank } from './core/cockpit.ts';
 import type { CockpitBank } from './core/cockpit.ts';
+import { bindCockpitControl, setMorePanel } from './input/dashboard.ts';
 import { CruiseControl } from './core/cruise.ts';
 import type { CruiseAction } from './core/cruise.ts';
 import { cruiseLeader } from './traffic/cruise-leader.ts';
@@ -27,7 +28,6 @@ import { DrivingAudio } from './audio/driving-audio.ts';
 import { parseAudioSettings } from './core/audio.ts';
 import type { AudioSettings } from './core/audio.ts';
 import { DrivingInput } from './input/controls.ts';
-import { bindDashboardToggle } from './input/dashboard.ts';
 import { FullscreenControl } from './input/fullscreen.ts';
 import { screenAngle } from './input/tilt.ts';
 import type { OperationResult, Selector } from './core/operation.ts';
@@ -50,10 +50,18 @@ const ignition = element<HTMLButtonElement>('ignition'), parkingBrake = element<
 const selectors = [...document.querySelectorAll<HTMLButtonElement>('[data-selector]')];
 let operationNotice = '', operationNoticeUntil = 0;
 const warning = element('warning'), fps = element('performance'), tiltNotice = element('tilt-notice');
-const rpmNeedle = document.getElementById('rpm-needle')!, speedNeedle = document.getElementById('speed-needle')!;
 const wheelArt = document.getElementById('wheel-art')!;
 const input = new DrivingInput(element('wheel'), element('gas'), element('brake'));
-bindDashboardToggle(element<HTMLButtonElement>('dashboard-toggle'), element('instrument-cluster'));
+const cockpit = document.querySelector<HTMLElement>('.cockpit')!;
+const more = element<HTMLButtonElement>('more'), morePanel = element('more-panel');
+const miniWarning = element('mini-warning');
+function setMore(open: boolean): void { setMorePanel(more, morePanel, open); }
+function showWarning(message: string): void {
+  warning.hidden = miniWarning.hidden = !message;
+  text(warning, message);
+  text(miniWarning, compactWarning(message));
+  if (miniWarning.title !== message) { miniWarning.title = message; miniWarning.setAttribute('aria-label', message); }
+}
 const settingsKey = 'autobahn-unlimited.mobile.v1';
 let stored: string | null = null;
 try { stored = localStorage.getItem(settingsKey); } catch { /* Private/storage-blocked browsers still work. */ }
@@ -88,8 +96,6 @@ function updateHUD(t: Telemetry, collision = false): void {
   ignition.setAttribute('aria-label', t.operation.running ? 'Stop engine' : 'Start engine');
   ignition.setAttribute('aria-pressed', String(t.operation.running));
   parkingBrake.setAttribute('aria-pressed', String(t.operation.parkingBrake)); text(distance, (t.distance / 1000).toFixed(1));
-  rpmNeedle.style.transform = `rotate(${dialAngle(t.rpm, 6600)}deg)`;
-  speedNeedle.style.transform = `rotate(${dialAngle(t.speed, 190)}deg)`;
   const fuel = t.fuel;
   text(fuelLitres, fuel.litres.toFixed(1)); text(fuelRange, String(Math.floor(fuel.rangeKm))); text(fuelAverage, fuel.average.toFixed(1));
   text(fuelStatus, fuel.empty ? 'EMPTY' : fuel.low ? 'LOW FUEL' : 'FUEL');
@@ -107,13 +113,14 @@ function updateHUD(t: Telemetry, collision = false): void {
   conditionLamp.classList.toggle('critical', condition.disabled);
   const notice = performance.now() < operationNoticeUntil ? operationNotice : '';
   const message = collision ? 'CONTACT · Ease off and continue carefully' : fuel.empty ? 'OUT OF FUEL · Brake to a stop for assistance' : condition.disabled ? 'ENGINE STOPPED · Brake to a stop for assistance' : condition.hot ? 'ENGINE HOT · Ease off the accelerator' : notice || (t.offroad ? 'OFF ROAD · Slow down or return to the road' : '');
-  warning.hidden = !message; text(warning, message);
+  showWarning(message);
 }
 function updateWheel(t: Telemetry): void { wheelArt.style.transform = `rotate(${t.steer * 115}deg)`; }
 
 async function boot(): Promise<void> {
   await initializePhysics();
   const car = new Car(), traffic = new Traffic(), scene = new DrivingScene(element('view'), traffic);
+  car.setPumpOccupancy(bay => traffic.stations.occupied(bay));
   car.setWeather(weather, conditions);
   let solar = clock.automatic ? solarState(clock.minute) : undefined;
   scene.setWeather(weather, solar, true, conditions);
@@ -159,18 +166,23 @@ async function boot(): Promise<void> {
   const updateRoute = () => {
     const progress = car.progress, lateral = offset();
     const bay = isForecourt(progress, lateral) && fuelBayAt(progress, car.body.translation().x);
+    const availability = traffic.stations.availability(progress);
+    const stationStatus = element('station-status');
+    stationStatus.hidden = !availability || roadSurface(progress, lateral) !== 'service';
+    if (availability) text(stationStatus, `Fuel bays: ${availability.free}/${availability.total} free${availability.waiting ? ' · car waiting' : ''}`);
     const repairBay = isForecourt(progress, lateral) && repairBayAt(progress, car.body.translation().x);
     text(routeLabel, repairBay ? 'REPAIR' : bay ? 'PUMP' : isForecourt(progress, lateral) ? 'STATION' : roadSurface(progress, lateral) === 'service' ? 'SERVICE' : 'TRIP');
     if (repairBay && (warning.hidden || car.telemetry.condition.disabled && !car.telemetry.fuel.empty && car.collisionTime <= 0)) {
       const status = car.workshopAccess.status;
       const hint = status === 'ready' ? 'REPAIR · Pause for service' : status === 'park' ? 'REPAIR · Select P or apply parking brake' : status === 'engine' ? 'REPAIR · Switch off engine' : status === 'align' ? 'REPAIR · Align car with bay' : status === 'moving' ? 'REPAIR · Stop car' : '';
-      if (hint) { warning.hidden = false; text(warning, hint); }
+      if (hint) showWarning(hint);
     }
     if (bay && (warning.hidden || car.telemetry.fuel.empty && !car.telemetry.condition.disabled && car.collisionTime <= 0)) {
       const status = car.pumpAccess.status;
-      const hint = status === 'ready' ? 'PUMP · Pause to refuel' : status === 'park' ? 'PUMP · Select P or apply parking brake' : status === 'engine' ? 'PUMP · Switch off engine' : status === 'align' ? 'PUMP · Align car with bay' : status === 'moving' ? 'PUMP · Stop car' : '';
-      if (hint) { warning.hidden = false; text(warning, hint); }
+      const hint = status === 'occupied' ? 'PUMP BUSY · Choose another bay or wait' : status === 'ready' ? 'PUMP · Pause to refuel' : status === 'park' ? 'PUMP · Select P or apply parking brake' : status === 'engine' ? 'PUMP · Switch off engine' : status === 'align' ? 'PUMP · Align car with bay' : status === 'moving' ? 'PUMP · Stop car' : '';
+      if (hint) showWarning(hint);
     }
+    if (availability && !bay && !repairBay && warning.hidden && roadSurface(progress,lateral)==='service') showWarning(availability.free ? `PUMPS ${availability.free}/${availability.total} · Free fuel bays` : 'PUMPS BUSY · Wait for a free bay');
   };
   let displayedEquipment = '';
   const updateEquipment = () => {
@@ -180,6 +192,7 @@ async function boot(): Promise<void> {
     displayedEquipment = key;
     for (const button of equipmentButtons) button.setAttribute('aria-pressed', String(button.dataset.equipment === state.signal || button.dataset.equipment === state.beam));
     leftLamp.classList.toggle('lit', state.leftOn); rightLamp.classList.toggle('lit', state.rightOn);
+    element('quick-left').classList.toggle('lit', state.leftOn); element('quick-right').classList.toggle('lit', state.rightOn);
     beamLamp.classList.toggle('lit', state.beam === 'low'); beamLamp.classList.toggle('high', state.beam === 'high');
     const label = `Indicators: ${state.signal}; headlights: ${state.beam}`;
     if (equipmentStatus.getAttribute('aria-label') !== label) equipmentStatus.setAttribute('aria-label', label);
@@ -203,13 +216,13 @@ async function boot(): Promise<void> {
   updateAudioStatus();
   const touch = element<HTMLButtonElement>('touch-mode'), tilt = element<HTMLButtonElement>('tilt-mode');
   const calibrate = element<HTMLButtonElement>('calibrate'), tiltStatus = element('tilt-status');
-  const hint = element('steer-hint');
+  const wheel = element('wheel');
   let tiltPending = false, tiltMessage = '';
   const updateTiltUI = () => {
     const active = input.tilt.active, ready = input.tilt.ready;
     touch.setAttribute('aria-pressed', String(!active)); tilt.setAttribute('aria-pressed', String(active));
     tilt.disabled = tiltPending; calibrate.disabled = !ready;
-    text(hint, active ? '‹ TILT / STEER ›' : '‹ STEER ›');
+    wheel.setAttribute('aria-label', active ? 'Steering wheel. Tilt phone or drag horizontally to steer.' : 'Steering wheel. Drag horizontally to steer.');
     tiltNotice.hidden = paused || !active || ready;
     text(tiltStatus, tiltPending ? 'Requesting motion access…' : tiltMessage || (active ? ready ? 'Tilt ready. Hold the phone comfortably and centre before driving.' : 'Waiting for motion data. Hold the phone upright; touch steering remains available.' : 'Touch steering works on all supported devices.'));
   };
@@ -237,7 +250,7 @@ async function boot(): Promise<void> {
   const updateWeatherStatus = () => {
     const phase = solar?.phase ?? (weather.daylight === 'night' ? 'Darkness' : 'Daylight');
     const prefix = clock.automatic ? `${clockText(clock.minute)} · ${phase}` : phase;
-    text(weatherStatus, `${prefix} · ${weather.precipitation === 'auto' ? weatherDescription(conditions) : weather.precipitation === 'rain' ? 'Rain · wet road' : 'Clear · dry road'}`);
+    text(weatherStatus, `${prefix} · ${weather.precipitation === 'auto' || weather.precipitation === 'heavy' ? weatherDescription(conditions) : weather.precipitation === 'rain' ? 'Rain · wet road' : 'Clear · dry road'}`);
     weatherStatus.dataset.rainIntensity = conditions.intensity.toFixed(4);
     weatherStatus.dataset.roadWetness = conditions.wetness.toFixed(4);
     weatherStatus.hidden = !clock.automatic && weather.daylight === 'day' && weather.precipitation === 'clear';
@@ -247,7 +260,7 @@ async function boot(): Promise<void> {
     element('clock-time-setting').hidden = element('clock-rate-setting').hidden = !clock.automatic;
     clockTime.value = clockText(clock.minute); clockRate.value = String(clock.rate);
     updateWeatherStatus();
-    text(element('weather-help'), weather.precipitation === 'auto' ? 'Automatic weather changes during active driving. Rain intensity and road grip change gradually; wet roads stay slippery after rain ends.' : weather.precipitation === 'rain' ? 'Wet roads: reduced grip and longer braking distance. Use headlights, Quick → wipers, and slow down.' : clock.automatic ? 'Time advances only while driving. Use headlights at dusk and after dark.' : weather.daylight === 'night' ? 'Switch on low or high beams in the Lights panel for better visibility.' : 'Clear conditions with normal grip.');
+    text(element('weather-help'), weather.precipitation === 'auto' ? 'Automatic weather changes during active driving. Rain intensity and road grip change gradually; wet roads stay slippery after rain ends.' : weather.precipitation === 'heavy' ? 'Heavy rain: poor visibility, reduced grip and occasional traffic skids. Increase following distance and use wipers.' : weather.precipitation === 'rain' ? 'Wet roads: reduced grip and longer braking distance. Use headlights, More → Quick → wipers, and slow down.' : clock.automatic ? 'Time advances only while driving. Use headlights at dusk and after dark.' : weather.daylight === 'night' ? 'Switch on low or high beams in More → Lights for better visibility.' : 'Clear conditions with normal grip.');
   };
   let clockVisualElapsed = 0;
   const refreshClock = (refreshMirrors = false) => {
@@ -287,8 +300,8 @@ async function boot(): Promise<void> {
   const pumpAmount = element<HTMLSelectElement>('pump-amount'), pumpStart = element<HTMLButtonElement>('pump-start'), pumpStop = element<HTMLButtonElement>('pump-stop');
   const pumpProgress = element<HTMLProgressElement>('pump-progress');
   const pumpMessages: Record<PumpStatus, string> = {
-    away: 'Drive into a marked yellow fuel bay.', align: 'Align your car lengthwise within the marked bay.',
-    moving: 'Bring the car to a complete stop.', park: 'Resume, select P or engage the parking brake, then pause again.',
+    away: 'Drive into a marked yellow fuel bay.', occupied: 'This pump is occupied. Resume and wait or choose another bay.', align: 'Align your car lengthwise within the marked bay.',
+    moving: 'Bring the car to a complete stop.', park: 'Resume, open More → Drive, select P or engage the parking brake, then pause again.',
     engine: 'Resume and switch off the engine in P or N with the brake held.', full: 'Your tank is full.', ready: 'Choose an amount or fill your tank.'
   };
   const pumping = () => pump.state.phase === 'pumping';
@@ -310,7 +323,7 @@ async function boot(): Promise<void> {
   const workshopProgress = element<HTMLProgressElement>('workshop-progress');
   const workshopMessages: Record<WorkshopStatus, string> = {
     away: 'Drive into a marked blue workshop bay.', align: 'Align the car lengthwise within the bay.', moving: 'Bring the car to a complete stop.',
-    park: 'Resume, select P or engage the parking brake, then pause again.', engine: 'Resume and switch off the engine in P or N with the brake held.',
+    park: 'Resume, open More → Drive, select P or engage the parking brake, then pause again.', engine: 'Resume and switch off the engine in P or N with the brake held.',
     serviced: 'No repair or cooling required.', ready: 'Inspection complete. Start a full service.'
   };
   const repairing = () => workshop.state.phase === 'repairing';
@@ -341,6 +354,7 @@ async function boot(): Promise<void> {
     if (!started) return;
     if (paused) { stopService(); updateAssistance(); return; }
     pump.reset(); workshop.reset();
+    setMore(false); cockpit.inert = true;
     paused = true; if (clock.automatic || weather.precipitation === 'auto') { if (!graphicsLost) refreshClock(); showWeather(); saveClock(); saveWeather(); } cancelCruise(); operationEpoch++; audio.pause(); updateAudioStatus(); input.enabled = false; input.clear(); input.tilt.invalidate(); accumulator = 0; last = undefined;
     scene.performance.reset(); updateHUD(car.telemetry, car.collisionTime > 0); updatePerformance(); updateTiltUI();
     title.textContent = 'Pit stop.'; menuText.textContent = reason;
@@ -354,9 +368,10 @@ async function boot(): Promise<void> {
   const resume = () => {
     if (graphicsLost || document.hidden || stranded() || servicing()) return;
     pump.reset(); workshop.reset(); pumpPanel.hidden = workshopPanel.hidden = true;
-    started = true; paused = false; audio.start(); input.clear(); input.tilt.calibrate(); tiltMessage = ''; input.enabled = true; element('reset').hidden = true; overlay.hidden = true;
+    started = true; paused = false; cockpit.inert = false; audio.start(); input.clear(); input.tilt.calibrate(); tiltMessage = ''; input.enabled = true; element('reset').hidden = true; overlay.hidden = true;
     start.blur(); last = undefined; accumulator = 0; hudTime = 0; scene.performance.reset(); updateTiltUI(); updatePerformance();
   };
+  cockpit.inert = true;
   start.disabled = false; start.textContent = 'Start driving  ›';
   start.addEventListener('click', resume);
   pumpStart.addEventListener('click', () => {
@@ -401,25 +416,9 @@ async function boot(): Promise<void> {
   };
   // Native click is not reliable for a secondary touch while another thumb holds
   // the brake. Activate on an owned pointer release; keep keyboard/AT click support.
-  const bindControl = (button: HTMLButtonElement, activate: () => void) => {
-    let pointer: number | null = null, epoch = -1;
-    button.addEventListener('pointerdown', e => {
-      if (paused || (pointer !== null && epoch === operationEpoch) || (e.pointerType === 'mouse' && e.button !== 0)) return;
-      pointer = e.pointerId; epoch = operationEpoch;
-      try { button.setPointerCapture(pointer); } catch { /* Synthetic pointer or interrupted gesture. */ }
-    });
-    button.addEventListener('pointerup', e => {
-      if (pointer !== e.pointerId) return;
-      pointer = null;
-      if (epoch !== operationEpoch) return;
-      const rect = button.getBoundingClientRect();
-      if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) activate();
-    });
-    for (const type of ['pointercancel', 'lostpointercapture'] as const) button.addEventListener(type, e => {
-      if (pointer === e.pointerId) pointer = null;
-    });
-    button.addEventListener('click', e => { if (e.detail === 0 && !(e instanceof PointerEvent && e.pointerType)) activate(); });
-  };
+  const bindControl = (button: HTMLButtonElement, activate: () => void) =>
+    bindCockpitControl(button, activate, () => paused || graphicsLost, () => operationEpoch);
+  bindControl(more, () => { operationEpoch++; setMore(morePanel.hidden); });
   for (const button of selectors) bindControl(button, () => operate(button.dataset.selector as Selector));
   bindControl(ignition, () => operate('ignition'));
   bindControl(parkingBrake, () => operate('parking'));
@@ -457,7 +456,7 @@ async function boot(): Promise<void> {
     updateEquipment();
   };
   for (const button of equipmentButtons) bindControl(button, () => operateEquipment(button.dataset.equipment as EquipmentAction));
-  for (const id of ['horn', 'quick-horn']) bindControl(element<HTMLButtonElement>(id), () => operateEquipment('horn'));
+  bindControl(element<HTMLButtonElement>('quick-horn'), () => operateEquipment('horn'));
   window.addEventListener('keydown', e => {
     if (e.repeat || e.defaultPrevented || paused || graphicsLost || e.ctrlKey || e.metaKey || e.altKey ||
       e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
@@ -471,7 +470,7 @@ async function boot(): Promise<void> {
     const cruiseActions: Record<string, CruiseAction> = { KeyC:'mode', KeyT:'set', KeyY:'resume', KeyU:'cancel', Equal:'plus', Minus:'minus', NumpadAdd:'plus', NumpadSubtract:'minus' };
     const cruiseAction = cruiseActions[e.code]; if (cruiseAction) { e.preventDefault(); operateCruise(cruiseAction); }
   });
-  element('pause').addEventListener('click', () => {
+  bindControl(element<HTMLButtonElement>('pause'), () => {
     pause();
     element<HTMLDetailsElement>('settings').open = true;
   });
@@ -517,8 +516,8 @@ async function boot(): Promise<void> {
         const progress = car.progress, recovery = car.recoveryCount;
         if (weather.precipitation === 'auto') { advanceWeather(conditions, STEP); car.setWeather(weather, conditions); }
         const weatherRisk = Math.max(conditions.intensity, conditions.wetness);
-        traffic.step({ progress, offset: roadOffset(car.body.translation().x, progress), speed: -car.body.linvel().z, signal: equipment.state.signal }, weatherRisk);
-        const vehicles = traffic.activeVehicles();
+        traffic.step({ progress, offset: roadOffset(car.body.translation().x, progress), speed: -car.body.linvel().z, signal: equipment.state.signal }, weatherRisk, conditions);
+        const vehicles = traffic.allVehicles();
         const surface = roadSurface(progress, offset());
         if (surface !== 'motorway' && cruise.state.active) cancelCruise();
         const lead = cruise.state.active && cruise.state.mode === 'adaptive' ? cruiseLeader(progress, offset(), vehicles) : undefined;
@@ -541,7 +540,7 @@ async function boot(): Promise<void> {
         // Rotate the chassis-local +X axis into world space for stereo placement.
         const rightX = 1 - 2 * (q.y * q.y + q.z * q.z), rightZ = 2 * (q.x * q.z - q.w * q.y);
         const length = Math.hypot(rightX, rightZ) || 1;
-        const sources = traffic.sample(car.progress).map(vehicle => {
+        const sources = traffic.sampleScene(car.progress).map(vehicle => {
           const pose = trafficPose(vehicle, car.worldOrigin);
           return { id: vehicle.id, x: pose.x, z: pose.z, vx: -Math.sin(pose.yaw) * vehicle.speed, vz: -Math.cos(pose.yaw) * vehicle.speed,
             speed: vehicle.speed, truck: vehicle.kind === 'truck', acceleration: vehicle.acceleration };

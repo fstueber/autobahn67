@@ -8,17 +8,18 @@ export const PUMP_FLOW = 2;
 export const PUMP_STOP_SPEED = .5 / 3.6;
 export const PUMP_ALIGNMENT = Math.PI / 12;
 export type FuelAmount = 5 | 10 | 20 | 'full';
-export type PumpStatus = 'away' | 'align' | 'moving' | 'park' | 'engine' | 'full' | 'ready';
+export type PumpStatus = 'away' | 'occupied' | 'align' | 'moving' | 'park' | 'engine' | 'full' | 'ready';
 export interface PumpPose { progress: number; x: number; yaw: number; upright: number; speed: number }
 export interface PumpAccess { status: PumpStatus; bay?: FuelBay }
 const EPSILON = 1e-7;
 
 /** Check both orientations, then fit the rotated chassis footprint in the bay.
  * Coordinates are global progress and world X; floating-origin shifts are irrelevant. */
-export function pumpAccess(pose: PumpPose, operation: OperationTelemetry, fuel: FuelTelemetry): PumpAccess {
+export function pumpAccess(pose: PumpPose, operation: OperationTelemetry, fuel: FuelTelemetry, occupied: (bay: FuelBay) => boolean = () => false): PumpAccess {
   if (!Object.values(pose).every(Number.isFinite)) return { status: 'away' };
   const bay = fuelBayAt(pose.progress, pose.x);
   if (!bay) return { status: 'away' };
+  if (occupied(bay)) return { status: 'occupied', bay };
   const dx = pose.x - bay.x, dz = bay.progress - pose.progress;
   const lateral = Math.cos(bay.yaw) * dx - Math.sin(bay.yaw) * dz;
   const longitudinal = Math.sin(bay.yaw) * dx + Math.cos(bay.yaw) * dz;

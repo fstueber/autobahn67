@@ -41,8 +41,10 @@ test('rain ends before road dries, and inactive simulation never changes weather
 });
 test('manual presets override immediately; auto inherits the present surface', () => {
   const state = parseDynamicWeather(null);
-  selectPrecipitation(state,'rain'); assert.equal(state.intensity,1); assert.equal(state.wetness,1);
-  selectPrecipitation(state,'auto'); assert.equal(state.intensity,1); assert.equal(state.wetness,1);
+  selectPrecipitation(state,'rain'); assert.equal(state.intensity,.45); assert.equal(state.wetness,.75);
+  selectPrecipitation(state,'auto'); assert.equal(state.intensity,.45); assert.equal(state.wetness,.75);
+  selectPrecipitation(state,'heavy'); assert.equal(state.intensity,1); assert.equal(state.wetness,1);
+  selectPrecipitation(state,'auto'); assert.equal(state.target,1); assert.equal(state.wetness,1);
   selectPrecipitation(state,'clear'); assert.equal(state.intensity,0); assert.equal(state.wetness,0);
 });
 test('surface grip and braking follow wetness, fog follows rainfall, solar model preserves both', () => {

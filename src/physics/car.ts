@@ -1,3 +1,4 @@
+import type { FuelBay } from '../core/service-area.ts';
 import { DEFAULT_WEATHER, weatherProfile, weatherBrakeFactor, type WeatherConditions, type WeatherSettings } from '../core/weather.ts';
 import { workshopAccess } from '../core/workshop.ts';
 import type { WorkshopAccess } from '../core/workshop.ts';
@@ -126,7 +127,9 @@ export class Car {
     return { progress: this.progress, x: p.x, yaw: Math.atan2(-forwardX, -forwardZ),
       upright: 1 - 2 * (q.x * q.x + q.z * q.z), speed: Math.hypot(v.x,v.y,v.z) };
   }
-  get pumpAccess(): PumpAccess { return pumpAccess(this.servicePose, this.operation.telemetry, this.fuel.telemetry); }
+  private pumpOccupied: (bay: FuelBay) => boolean = () => false;
+  setPumpOccupancy(check: (bay: FuelBay) => boolean): void { this.pumpOccupied = check; }
+  get pumpAccess(): PumpAccess { return pumpAccess(this.servicePose, this.operation.telemetry, this.fuel.telemetry, this.pumpOccupied); }
   get workshopAccess(): WorkshopAccess { return workshopAccess(this.servicePose, this.operation.telemetry, this.condition.telemetry); }
   /** Recheck the actual bay before each increment. Never restart or refuel. */
   repairAtWorkshop(dt: number, bayId: string) {

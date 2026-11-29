@@ -331,6 +331,12 @@ test('a parked engine-off vehicle can refuel only at its actual bay without rest
   assert.equal(car.toggleIgnition(1),'ok');
   assert.equal(car.pumpAccess.status,'ready');
   const before=car.telemetry.fuel.litres;
+  car.setPumpOccupancy(b => b.id === bay.id);
+  assert.equal(car.pumpAccess.status,'occupied');
+  assert.equal(car.refuelAtPump(5,bay.id),0);
+  assert.equal(car.telemetry.fuel.litres,before);
+  car.setPumpOccupancy(() => false);
+  assert.equal(car.pumpAccess.status,'ready');
   assert.equal(car.refuelAtPump(5,'wrong-bay'),0);
   assert.equal(car.refuelAtPump(5,bay.id),5);
   assert.ok(Math.abs(car.telemetry.fuel.litres-before-5)<1e-8);

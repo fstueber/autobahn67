@@ -6,10 +6,14 @@ export function toggleCockpitBank(current: CockpitBank | null, requested: Cockpi
   return current === requested ? null : requested;
 }
 
-/** Map a bounded instrument reading onto its 252-degree sweep. Invalid input
- * returns the needle to zero rather than emitting an invalid CSS transform. */
-export function dialAngle(value: number, maximum: number): number {
-  const fraction = Number.isFinite(value) && Number.isFinite(maximum) && maximum > 0
-    ? Math.min(1, Math.max(0, value / maximum)) : 0;
-  return -126 + fraction * 252;
+/** Keep safety and operation notices visible in the narrow driving dashboard.
+ * The full message remains in the More panel and the accessible label. */
+export function compactWarning(message: string): string {
+  const labels: Record<string, string> = {
+    'Release the accelerator first': 'RELEASE GAS',
+    'Hold the brake pedal first': 'HOLD BRAKE',
+    'Stop the car first': 'STOP CAR',
+    'Select P or N first': 'SELECT P/N',
+  };
+  return labels[message] ?? message.split(' · ')[0];
 }

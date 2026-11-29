@@ -17,9 +17,9 @@
       <div id="mirror-left" class="mirror left-mirror" role="img" aria-label="Left exterior mirror"><div class="mirror-glass"></div></div>
       <div id="mirror-right" class="mirror right-mirror" role="img" aria-label="Right exterior mirror"><div class="mirror-glass"></div></div>
     </div>
-    <header class="topbar"><button id="pause" type="button" aria-label="Settings and pause" title="Settings and pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4l.6 3 2 .9 2.6-1.5 2 3.5-2.3 2v2.2l2.3 2-2 3.5-2.6-1.5-2 .9L14 21h-4l-.6-3-2-.9-2.6 1.5-2-3.5 2.3-2v-2.2l-2.3-2 2-3.5 2.6 1.5 2-.9z"/><circle cx="12" cy="12" r="3"/></svg></button></header>
-
-    <section class="cockpit" aria-label="Cockpit instruments and driving controls">
+    <section class="cockpit" aria-label="Driving controls">
+      <div class="driving-row">
+        <button type="button" id="quick-left" class="indicator" data-equipment="left" aria-label="Left turn indicator" aria-pressed="false" title="Left indicator"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5 7 12l7 7M7 12h14"/></svg></button>
       <div id="wheel" class="wheel-control" aria-label="Steering wheel. Drag horizontally to steer.">
         <svg id="wheel-art" viewBox="0 0 220 220" aria-hidden="true">
           <defs><linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#59616a"/><stop offset=".24" stop-color="#242b32"/><stop offset=".75" stop-color="#10161c"/><stop offset="1" stop-color="#454e57"/></linearGradient><linearGradient id="spoke" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#9aa5af"/><stop offset="1" stop-color="#323d47"/></linearGradient></defs>
@@ -32,47 +32,36 @@
           <text x="110" y="115" text-anchor="middle" font-family="system-ui, sans-serif" font-size="18" font-weight="700" letter-spacing="0.5" fill="#d9dfe4">Balu</text>
           <path d="M104 18 L116 18" stroke="#e8b65c" stroke-width="8" stroke-linecap="round"/>
         </svg>
-        <span id="steer-hint" class="steer-hint">‹ STEER ›</span>
       </div>
-      <div class="centre-console" aria-label="Centre console">
-        <div class="instrument-row">
-          <div id="instrument-cluster" class="instrument-cluster" aria-label="Instrument cluster">
-        <div class="dial rpm-dial"><svg viewBox="0 0 100 100" aria-hidden="true"><path class="dial-track" d="M15 78 A44 44 0 1 1 85 78"/><path class="dial-ticks" d="M15 78 A44 44 0 1 1 85 78"/><path class="redline" d="M88 29 A44 44 0 0 1 85 78"/><g class="dial-numbers"><text x="16" y="74">0</text><text x="50" y="14">3.3</text><text x="84" y="74">6.6</text></g><g id="rpm-needle"><path d="M50 50 L50 12"/><circle cx="50" cy="50" r="3"/></g></svg><span class="dial-label">×1000</span><span id="rpm" class="rpm-value">0.9</span></div>
-        <div class="speed-display"><span class="equipment-status" id="equipment-status" role="img" aria-label="Lights and indicators off"><span id="signal-left-lamp" aria-hidden="true">←</span><span id="beam-lamp" aria-hidden="true">☼</span><span id="signal-right-lamp" aria-hidden="true">→</span></span><output id="speed">0</output><span class="unit">km/h</span><span class="gear"><b id="gear">D1</b> <span id="cruise-status" aria-label="Cruise control standby">CC —</span></span></div>
-        <div class="dial speed-dial"><svg viewBox="0 0 100 100" aria-hidden="true"><path class="dial-track" d="M15 78 A44 44 0 1 1 85 78"/><path class="dial-ticks" d="M15 78 A44 44 0 1 1 85 78"/><g class="dial-numbers"><text x="16" y="74">0</text><text x="50" y="14">95</text><text x="84" y="74">190</text></g><g id="speed-needle"><path d="M50 50 L50 12"/><circle cx="50" cy="50" r="3"/></g></svg><span class="dial-label">0 — 190</span><span class="rpm-value">km/h</span></div>
-        <div class="trip"><span id="route-label">TRIP</span><strong id="distance">0.0</strong><small>km</small></div>
-      </div>
-          <div class="fuel-console" aria-label="Fuel and vehicle condition instruments">
-        <div class="fuel-heading"><span id="fuel-status">FUEL</span><strong><span id="fuel-litres">12.0</span> L</strong></div>
+        <button type="button" id="quick-right" class="indicator" data-equipment="right" aria-label="Right turn indicator" aria-pressed="false" title="Right indicator"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 7 7-7 7M3 12h14"/></svg></button>
+        <div class="mini-dashboard" aria-label="Speed and fuel dashboard">
+          <div id="instrument-cluster" class="instrument-cluster">
+            <div class="speed-display"><output id="speed" aria-label="Speed">0</output><span class="unit">km/h</span><b id="gear">D1</b></div>
+          </div>
+          <div class="fuel-console" aria-label="Fuel remaining">
+            <div class="fuel-heading"><span id="fuel-status">FUEL</span><strong><span id="fuel-litres">12.0</span> L</strong></div>
         <div id="fuel-gauge" class="fuel-gauge" role="meter" aria-label="Fuel remaining" aria-valuemin="0" aria-valuemax="50" aria-valuenow="12" aria-valuetext="12 of 50 litres"><div id="fuel-fill"></div></div>
-        <div class="fuel-details"><span>RANGE <b id="fuel-range">150</b> km</span><span><b id="fuel-average">8.0</b> L/100 km</span></div>
-        <div class="condition-details"><span class="condition-reading"><span class="condition-icon" aria-hidden="true">◇</span><span id="condition-health" aria-label="Vehicle condition">100%</span></span><span class="condition-reading"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 10V3a2 2 0 0 1 4 0v7a3 3 0 1 1-4 0zM8 5v7"/></svg><span id="condition-temperature" aria-label="Coolant temperature">85°C</span></span><span id="condition-lamp" aria-label="Vehicle condition normal">OK</span></div>
-      </div>
+          </div>
+          <span id="mini-warning" class="mini-warning" role="status" hidden></span>
         </div>
-        <div class="console-status" aria-label="Vehicle messages">
-          <div id="weather-status" class="weather-status" hidden aria-label="Driving conditions">Daylight · Clear · dry road</div>
-          <div id="performance" class="performance" hidden aria-label="Graphics performance"></div>
-          <div id="tilt-notice" class="tilt-notice" hidden role="status">Tilt unavailable · use the wheel</div>
-          <div id="warning" class="warning" role="status" hidden>OFF ROAD · Slow down or return to the road</div>
-        </div>
-        <div class="console-actions">
-          <div class="vehicle-controls" data-bank="closed">
-        <div class="vehicle-tabs" role="group" aria-label="Cockpit controls">
-              <button type="button" id="quick-panel-tab" aria-controls="quick-bank" aria-expanded="false" aria-pressed="false">Quick</button>
-              <button type="button" id="drive-panel-tab" aria-controls="drive-bank" aria-expanded="false" aria-pressed="false">Drive</button>
-              <button type="button" id="equipment-panel-tab" aria-controls="equipment-bank" aria-expanded="false" aria-pressed="false">Lights</button>
-              <button type="button" id="cruise-panel-tab" aria-controls="cruise-bank" aria-expanded="false" aria-pressed="false">Cruise</button>
-              <button type="button" id="service-panel-tab" aria-label="Service and roadside assistance">Service</button>
-              <button id="dashboard-toggle" type="button" aria-label="Speed dashboard" aria-controls="instrument-cluster" aria-expanded="true" title="Hide speed dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17a9 9 0 1 1 16 0H4Z"/><path d="m12 13 4-5M6 12h1m5-5v1m6 4h-1"/></svg></button>
-            </div>
-      <div class="quick-controls" id="quick-bank" hidden role="group" aria-label="Centre console shortcuts">
-        <button type="button" id="quick-left" data-equipment="left" aria-label="Quick left turn indicator" aria-pressed="false" title="Left indicator"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5 7 12l7 7M7 12h14"/></svg></button>
-        <button type="button" id="quick-horn" aria-label="Quick horn" title="Horn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h5l7-5v16l-7-5H4zM19 8q4 4 0 8"/></svg></button>
-        <button type="button" id="quick-right" data-equipment="right" aria-label="Quick right turn indicator" aria-pressed="false" title="Right indicator"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 7 7-7 7M3 12h14"/></svg></button>
-        <button type="button" id="quick-cruise-cancel" data-cruise="cancel" aria-label="Quick cancel cruise control" title="Cancel cruise"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17a9 9 0 1 1 16 0M12 12l4-4M5 5l14 14"/></svg></button>
-        <button type="button" id="wipers" aria-label="Wipers: off" title="Cycle windscreen wipers">WIP OFF</button>
+        <button id="more" class="more-button" type="button" aria-label="More controls" aria-controls="more-panel" aria-expanded="false" title="More controls"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg><span>More</span></button>
+        <button class="pedal brake" id="brake" type="button" aria-label="Brake"><span class="pedal-grip"></span><b>BRAKE</b></button>
+        <button class="pedal gas" id="gas" type="button" aria-label="Accelerator"><span class="pedal-grip"></span><b>GAS</b></button>
       </div>
-      <div class="operation-panel" id="drive-bank" role="group" aria-label="Vehicle operation" hidden>
+      <section id="more-panel" class="more-panel" aria-label="Additional vehicle controls" hidden>
+        <div class="vehicle-controls" data-bank="closed">
+          <div class="vehicle-tabs" role="group" aria-label="Vehicle control groups">
+            <button type="button" id="quick-panel-tab" aria-controls="quick-bank" aria-expanded="false" aria-pressed="false">Quick</button>
+            <button type="button" id="drive-panel-tab" aria-controls="drive-bank" aria-expanded="false" aria-pressed="false">Drive</button>
+            <button type="button" id="equipment-panel-tab" aria-controls="equipment-bank" aria-expanded="false" aria-pressed="false">Lights</button>
+            <button type="button" id="cruise-panel-tab" aria-controls="cruise-bank" aria-expanded="false" aria-pressed="false">Cruise</button>
+          </div>
+          <div class="quick-controls" id="quick-bank" hidden role="group" aria-label="Vehicle shortcuts">
+            <button type="button" id="quick-horn" aria-label="Quick horn" title="Horn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h5l7-5v16l-7-5H4zM19 8q4 4 0 8"/></svg></button>
+            <button type="button" id="quick-cruise-cancel" data-cruise="cancel" aria-label="Quick cancel cruise control" title="Cancel cruise"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17a9 9 0 1 1 16 0M12 12l4-4M5 5l14 14"/></svg></button>
+            <button type="button" id="wipers" aria-label="Wipers: off" title="Cycle windscreen wipers">WIP OFF</button>
+          </div>
+          <div class="operation-panel" id="drive-bank" role="group" aria-label="Vehicle operation" hidden>
         <button type="button" id="select-p" data-selector="P" aria-label="Select park" aria-pressed="false">P</button>
         <button type="button" id="select-r" data-selector="R" aria-label="Select reverse" aria-pressed="false">R</button>
         <button type="button" id="ignition" aria-label="Stop engine" aria-pressed="true">STOP</button>
@@ -80,29 +69,47 @@
         <button type="button" id="select-d" data-selector="D" aria-label="Select drive" aria-pressed="true">D</button>
         <button type="button" id="parking-brake" aria-label="Parking brake" aria-pressed="false">Ⓟ</button>
       </div>
-      <div class="equipment-panel" id="equipment-bank" role="group" aria-label="Vehicle equipment" hidden>
-        <button type="button" id="signal-left" data-equipment="left" aria-label="Left turn indicator" aria-pressed="false">←</button>
+          <div class="equipment-panel" id="equipment-bank" role="group" aria-label="Vehicle equipment" hidden>
         <button type="button" id="hazard" data-equipment="hazard" aria-label="Hazard lights" aria-pressed="false">△</button>
-        <button type="button" id="signal-right" data-equipment="right" aria-label="Right turn indicator" aria-pressed="false">→</button>
         <button type="button" id="low-beam" data-equipment="low" aria-label="Low beam headlights" aria-pressed="false">LOW</button>
         <button type="button" id="high-beam" data-equipment="high" aria-label="High beam headlights" aria-pressed="false">HIGH</button>
-        <button type="button" id="horn" aria-label="Sound horn">HORN</button>
       </div>
-      <div class="cruise-panel" id="cruise-bank" role="group" aria-label="Cruise control" hidden>
+          <div class="cruise-panel" id="cruise-bank" role="group" aria-label="Cruise control" hidden>
         <button type="button" id="cruise-mode" data-cruise="mode" aria-label="Change assistance mode">CC</button>
         <button type="button" id="cruise-set" data-cruise="set" aria-label="Set current speed" aria-pressed="false">SET</button>
         <button type="button" id="cruise-resume" data-cruise="resume" aria-label="Resume target speed">RES</button>
         <button type="button" id="cruise-minus" data-cruise="minus" aria-label="Decrease target speed">−</button>
         <button type="button" id="cruise-cancel" data-cruise="cancel" aria-label="Cancel cruise control">OFF</button>
         <button type="button" id="cruise-plus" data-cruise="plus" aria-label="Increase target speed">+</button>
-      </div></div>
-        </div>
       </div>
-      <div class="pedals"><button class="pedal brake" id="brake" type="button" aria-label="Brake"><span class="pedal-grip"></span><b>BRAKE</b></button><button class="pedal gas" id="gas" type="button" aria-label="Accelerator"><span class="pedal-grip"></span><b>GAS</b></button></div>
+        </div>
+        <div class="more-actions" role="group" aria-label="Game options">
+          <button id="pause" type="button" aria-label="Settings and pause">Settings / pause</button>
+          <button type="button" id="service-panel-tab" aria-label="Service and roadside assistance">Service</button>
+        </div>
+        <div class="console-status" aria-label="Vehicle messages">
+          <span id="cruise-status" aria-label="Cruise control standby">CC —</span>
+          <div id="station-status" hidden aria-label="Petrol station availability"></div>
+          <div id="weather-status" class="weather-status" hidden aria-label="Driving conditions">Daylight · Clear · dry road</div>
+          <div id="performance" class="performance" hidden aria-label="Graphics performance"></div>
+          <div id="tilt-notice" class="tilt-notice" hidden role="status">Tilt unavailable · use the wheel</div>
+          <div id="warning" class="warning" role="status" hidden>OFF ROAD · Slow down or return to the road</div>
+        </div>
+        <details class="vehicle-readings" id="vehicle-readings">
+          <summary>Vehicle information</summary>
+          <div class="reading-grid">
+            <div class="rpm-reading">RPM ×1000 <b id="rpm">0.9</b></div>
+            <span class="equipment-status" id="equipment-status" role="img" aria-label="Lights and indicators off"><span id="signal-left-lamp" aria-hidden="true">←</span><span id="beam-lamp" aria-hidden="true">☼</span><span id="signal-right-lamp" aria-hidden="true">→</span></span>
+            <div class="trip"><span id="route-label">TRIP</span><strong id="distance">0.0</strong><small>km</small></div>
+            <div class="fuel-details"><span>RANGE <b id="fuel-range">150</b> km</span><span><b id="fuel-average">8.0</b> L/100 km</span></div>
+            <div class="condition-details"><span class="condition-reading"><span class="condition-icon" aria-hidden="true">◇</span><span id="condition-health" aria-label="Vehicle condition">100%</span></span><span class="condition-reading"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 10V3a2 2 0 0 1 4 0v7a3 3 0 1 1-4 0zM8 5v7"/></svg><span id="condition-temperature" aria-label="Coolant temperature">85°C</span></span><span id="condition-lamp" aria-label="Vehicle condition normal">OK</span></div>
+          </div>
+        </details>
+      </section>
     </section>
-    
+
     <section class="overlay" id="overlay" aria-label="Game menu">
-      <div class="menu"><div class="eyebrow">DRIVING EXPERIENCE / VERSION 0.4.8 · DYNAMIC WEATHER</div><h1 id="menu-title">The road<br/>is yours<span>.</span></h1><p id="menu-text">Three lanes. Overtaking traffic. Check your mirrors, manage your fuel and maintain your car at service areas.</p><button id="start" type="button" disabled>Preparing your car…</button><button id="reset" type="button" hidden aria-label="Return to road" title="Return to road">Return to road</button><button id="assistance" type="button" hidden>Roadside assistance · +5 L</button><button id="repair" type="button" hidden>Emergency repair</button><section id="pump-panel" class="pump-panel" hidden aria-labelledby="pump-title">
+      <div class="menu"><div class="eyebrow">DRIVING EXPERIENCE / VERSION 0.4.10 · LIVING PETROL STATIONS</div><h1 id="menu-title">The road<br/>is yours<span>.</span></h1><p id="menu-text">Three lanes. Overtaking traffic. Check your mirrors, manage your fuel and maintain your car at service areas.</p><button id="start" type="button" disabled>Preparing your car…</button><button id="reset" type="button" hidden aria-label="Return to road" title="Return to road">Return to road</button><button id="assistance" type="button" hidden>Roadside assistance · +5 L</button><button id="repair" type="button" hidden>Emergency repair</button><section id="pump-panel" class="pump-panel" hidden aria-labelledby="pump-title">
           <h2 id="pump-title">Petrol pump</h2><p id="pump-message" role="status"></p>
           <div id="pump-controls" hidden><div class="pump-meters"><div><small>DELIVERED</small><strong><span id="pump-delivered">0.00</span> L</strong></div><div><small>TANK</small><strong><span id="pump-tank">12.0</span> / 50 L</strong></div></div>
           <progress id="pump-progress" max="1" value="0" aria-label="Refuelling progress"></progress>
@@ -118,7 +125,7 @@
           <div class="setting"><span>Steering mode</span><div class="setting-actions"><button type="button" id="touch-mode" aria-pressed="true">Touch</button><button type="button" id="tilt-mode" aria-pressed="false">Tilt</button></div></div>
           <label class="setting" for="sensitivity">Steering sensitivity<select id="sensitivity"><option value="gentle">Gentle</option><option value="normal" selected>Normal</option><option value="quick">Quick</option></select></label>
           <label class="setting" for="daylight">Time of day<select id="daylight"><option value="day">Daylight</option><option value="night">Darkness</option><option value="cycle">Automatic cycle</option></select></label>
-          <label class="setting" for="precipitation">Weather<select id="precipitation"><option value="clear">Clear</option><option value="rain">Rain</option><option value="auto">Automatic weather</option></select></label>
+          <label class="setting" for="precipitation">Weather<select id="precipitation"><option value="clear">Clear</option><option value="rain">Rain</option><option value="heavy">Heavy rain</option><option value="auto">Automatic weather</option></select></label>
           <label class="setting" id="clock-time-setting" for="clock-time" hidden>Simulated time<input type="time" id="clock-time" value="12:00" step="60" required /></label>
           <label class="setting" id="clock-rate-setting" for="clock-rate" hidden>Clock speed<select id="clock-rate"><option value="30">30× · 48 min/day</option><option value="60" selected>60× · 24 min/day</option><option value="120">120× · 12 min/day</option></select></label>
           <p id="weather-help" class="settings-status" style="grid-column:1/-1">Clear conditions with normal grip.</p>
@@ -138,7 +145,7 @@
           <label class="setting audio-slider" for="audio-traffic"><span>Traffic <output id="audio-traffic-value" for="audio-traffic">55%</output></span><input type="range" id="audio-traffic" min="0" max="100" step="5" value="55"/></label>
           <label class="setting audio-slider" for="audio-effects"><span>Road & effects <output id="audio-effects-value" for="audio-effects">55%</output></span><input type="range" id="audio-effects" min="0" max="100" step="5" value="55"/></label>
         </div><p id="audio-status" class="settings-status" role="status">Sound starts when you start or resume driving.</p>
-      </details><div class="menu-hint">Touch: drag the wheel and hold the pedals<br/>Tap Quick, Drive, Lights or Cruise to open or fold the centre controls. Service opens the pit-stop menu. The gear icon opens settings and pauses the game; return-to-road is in that menu.<br/>Release the accelerator to select P/R/N/D; stop for P, R or D. Stop in P or N and hold the brake to switch the engine off or on.<br/>Keyboard: arrows or WASD · 1–4: P/R/N/D (also P/R/N keys) · I: ignition · B: parking brake · Q/E: indicators · X: hazards · L/K: low/high beam · H: horn · V: wipers · Esc: pause</div></div>
+      </details><div class="menu-hint">Touch: drag the wheel and hold the pedals<br/>Tap More for Quick (wipers, horn, cruise cancel), Drive, Lights, Cruise, Settings / pause and Service. More leaves driving active; Settings or Service pauses the game. Return-to-road is in the pause menu.<br/>Release the accelerator to select P/R/N/D; stop for P, R or D. Stop in P or N and hold the brake to switch the engine off or on.<br/>Keyboard: arrows or WASD · 1–4: P/R/N/D (also P/R/N keys) · I: ignition · B: parking brake · Q/E: indicators · X: hazards · L/K: low/high beam · H: horn · V: wipers · Esc: pause</div></div>
     </section>
   </main>
   <script type="module" src="/src/main.ts"></script>

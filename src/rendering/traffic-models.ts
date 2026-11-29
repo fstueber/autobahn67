@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MAX_TRAFFIC, trafficPose } from '../traffic/traffic.ts';
+import { MAX_SCENE_TRAFFIC, trafficPose } from '../traffic/traffic.ts';
 import type { TrafficVehicle, VehicleKind } from '../traffic/traffic.ts';
 
 type PartType = 'paint' | 'glass' | 'trim' | 'tire' | 'rim' | 'red' | 'white' | 'plate' | 'cabin' | 'shadow' | 'indicator';
@@ -100,7 +100,7 @@ export class TrafficModels {
     ];
     for (const [type, geometry, material] of specs) {
       const maxParts = Math.max(...Object.values(MODELS).map(parts => parts.filter(p => p.type === type).length));
-      const mesh = new THREE.InstancedMesh(geometry, material, MAX_TRAFFIC * maxParts);
+      const mesh = new THREE.InstancedMesh(geometry, material, MAX_SCENE_TRAFFIC * maxParts);
       mesh.count = 0;
       // Streaming changes world positions each frame; static bounding spheres would become stale.
       mesh.frustumCulled = false;
@@ -118,7 +118,7 @@ export class TrafficModels {
   }
   update(vehicles: readonly TrafficVehicle[], origin: number): void {
     for (const mesh of this.batches.values()) mesh.count = 0;
-    for (let i = 0; i < Math.min(vehicles.length, MAX_TRAFFIC); i++) {
+    for (let i = 0; i < Math.min(vehicles.length, MAX_SCENE_TRAFFIC); i++) {
       const vehicle = vehicles[i];
       const pose = trafficPose(vehicle, origin);
       this.root.position.set(pose.x, .025, pose.z);
@@ -129,7 +129,7 @@ export class TrafficModels {
         this.matrix.multiplyMatrices(this.root.matrix, this.local.matrix);
         mesh.setMatrixAt(mesh.count, this.matrix);
         if (p.type === 'paint' || p.type === 'cabin') mesh.setColorAt(mesh.count, this.color.set(p.color ?? vehicle.color));
-        if (p.type === 'indicator') mesh.setColorAt(mesh.count, this.color.set(vehicle.indicatorOn && vehicle.indicator === Math.sign(p.position[0]) ? 0xffb020 : 0x704019));
+        if (p.type === 'indicator') mesh.setColorAt(mesh.count, this.color.set((vehicle.hazardOn || (vehicle.indicatorOn && vehicle.indicator === Math.sign(p.position[0]))) ? 0xffb020 : 0x704019));
         if (p.type === 'red') mesh.setColorAt(mesh.count, this.color.set(vehicle.braking ? 0xff4032 : this.reducedVisibility ? 0xe52c23 : 0x9c241e));
         mesh.count++;
       }

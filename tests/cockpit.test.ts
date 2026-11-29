@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dialAngle, toggleCockpitBank } from '../src/core/cockpit.ts';
+import { compactWarning, toggleCockpitBank } from '../src/core/cockpit.ts';
 
 test('cockpit bank can be switched, folded and reopened', () => {
   assert.equal(toggleCockpitBank('drive', 'equipment'), 'equipment');
@@ -10,16 +10,15 @@ test('cockpit bank can be switched, folded and reopened', () => {
   assert.equal(toggleCockpitBank('drive', 'quick'), 'quick');
   assert.equal(toggleCockpitBank('quick', 'quick'), null);
 });
-test('instrument scale has the correct endpoints and midpoint', () => {
-  assert.equal(dialAngle(0, 190), -126);
-  assert.equal(dialAngle(95, 190), 0);
-  assert.equal(dialAngle(190, 190), 126);
-  assert.equal(dialAngle(3300, 6600), 0);
+test('compact cockpit preserves warning headings', () => {
+  assert.equal(compactWarning('OUT OF FUEL · Brake to a stop for assistance'), 'OUT OF FUEL');
+  assert.equal(compactWarning('ENGINE HOT · Ease off the accelerator'), 'ENGINE HOT');
+  assert.equal(compactWarning('REPAIR · Pause for service'), 'REPAIR');
+  assert.equal(compactWarning(''), '');
 });
-test('instrument needles clamp out of range and invalid readings', () => {
-  assert.equal(dialAngle(-1, 190), -126);
-  assert.equal(dialAngle(250, 190), 126);
-  assert.equal(dialAngle(NaN, 190), -126);
-  assert.equal(dialAngle(1, 0), -126);
-  assert.equal(dialAngle(1, Infinity), -126);
+test('operation interlocks use concise actionable warnings', () => {
+  assert.equal(compactWarning('Release the accelerator first'), 'RELEASE GAS');
+  assert.equal(compactWarning('Hold the brake pedal first'), 'HOLD BRAKE');
+  assert.equal(compactWarning('Stop the car first'), 'STOP CAR');
+  assert.equal(compactWarning('Select P or N first'), 'SELECT P/N');
 });

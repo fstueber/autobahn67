@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { TrafficModels } from '../../src/rendering/traffic-models.ts';
-import { Traffic, MAX_TRAFFIC, trafficPose } from '../../src/traffic/traffic.ts';
+import { Traffic, MAX_SCENE_TRAFFIC, trafficPose } from '../../src/traffic/traffic.ts';
 
 // Instanced meshes can be inspected without a browser or WebGL context.
 test('traffic renderer batches all vehicle types, reuses resources and clears old instances', () => {
@@ -23,7 +23,7 @@ test('traffic renderer batches all vehicle types, reuses resources and clears ol
   models.update(vehicles, 2048);
   body.getMatrixAt(0, moved);
   assert.ok(Math.abs(moved.elements[14] - first.elements[14] - 2048) < .001);
-  models.update(Array.from({ length: MAX_TRAFFIC }, () => vehicles.find(v => v.kind === 'truck')!), 0);
+  models.update(Array.from({ length: MAX_SCENE_TRAFFIC }, () => vehicles.find(v => v.kind === 'truck')!), 0);
   assert.ok(batches.every(batch => batch.count <= batch.instanceMatrix.count));
   models.update([], 0);
   assert.ok(batches.every(batch => batch.count === 0));
@@ -55,6 +55,19 @@ test('indicators illuminate only the selected side and blink without allocating 
   assert.equal(lamps.count, 4);
   for (let i=0;i<4;i++) { lamps.getColorAt(i,color); assert.equal(color.getHex(), i<2?0xffb020:0x704019); }
   models.update([{ ...vehicle, indicator: -1, indicatorOn: false }], 0);
+  for (let i=0;i<4;i++) { lamps.getColorAt(i,color); assert.equal(color.getHex(),0x704019); }
+  assert.equal(scene.children.length,11);
+});
+
+test('skid hazards flash both sides without adding mesh batches', () => {
+  const scene = new THREE.Scene(), models = new TrafficModels(scene);
+  const vehicle = new Traffic().sample(0).find(v => v.kind === 'sedan')!;
+  const lamps = scene.children[9] as THREE.InstancedMesh;
+  const color = new THREE.Color();
+  models.update([{ ...vehicle, hazardOn: true }], 0);
+  assert.equal(lamps.count, 4);
+  for (let i=0;i<4;i++) { lamps.getColorAt(i,color); assert.equal(color.getHex(),0xffb020); }
+  models.update([{ ...vehicle, hazardOn: false }], 0);
   for (let i=0;i<4;i++) { lamps.getColorAt(i,color); assert.equal(color.getHex(),0x704019); }
   assert.equal(scene.children.length,11);
 });

@@ -1,6 +1,6 @@
 # Weather & Lighting
 
-Version 0.4.4 provides independently selectable time of day and precipitation. Open the gear icon (Settings and pause), then choose Time of day and Weather in Driving settings. Changes apply immediately, including while paused, and are stored under `autobahn-unlimited.weather.v1`. Invalid or absent values fall back independently to daylight and clear weather. Return to road does not reset the weather.
+Version 0.4.4 provides independently selectable time of day and precipitation. Open More → Settings / pause, then choose Time of day and Weather in Driving settings. Changes apply immediately, including while paused, and are stored under `autobahn-unlimited.weather.v1`. Invalid or absent values fall back independently to daylight and clear weather. Return to road does not reset the weather.
 
 | Time of day | Precipitation | Conditions |
 | --- | --- | --- |
@@ -21,11 +21,11 @@ Dry roads retain the previous grip and braking coefficients. Rain multiplies whe
 
 ## Scope
 
-Manual conditions only; no automatic day/night cycle, weather transitions, spray, rain audio or real-time weather synchronization. The weather indication appears in the centre console only when conditions differ from the default. No new windscreen controls are introduced.
+Manual conditions only; no automatic day/night cycle, weather transitions, spray, rain audio or real-time weather synchronization. The weather indication appears in the More panel only when conditions differ from the default. No new windscreen controls are introduced.
 
 ## Windscreen wipers (0.4.5)
 
-In Quick, tap WIP or press V to cycle Off, Intermittent, Low and High. Intermittent completes a 1.35-second cycle followed by a 1.6-second parked delay; Low repeats the 1.35-second cycle and High repeats a 0.75-second cycle. Switching Off completes the current cycle and parks the arms. The setting is session-only and starts Off on reload.
+In More → Quick, tap WIP or press V to cycle Off, Intermittent, Low and High. Intermittent completes a 1.35-second cycle followed by a 1.6-second parked delay; Low repeats the 1.35-second cycle and High repeats a 0.75-second cycle. Switching Off completes the current cycle and parks the arms. The setting is session-only and starts Off on reload.
 
 Rain accumulates up to 220 glass droplets at a speed-dependent rate. The two blades remove droplets only inside their traversed sectors. The effect advances on active simulation frames only, with capped elapsed time. Selecting clear weather removes accumulated rain. Wipers remain manually controllable in dry weather.
 
@@ -48,3 +48,7 @@ The fixed Daylight and Darkness settings are retained. Automatic cycle adds a si
 ## Dynamic weather (0.4.8)
 
 Automatic weather introduces variable precipitation, gradual drying and weather-aware traffic. See [Dynamic Weather](dynamic-weather.md). Fixed presets remain available.
+
+## Heavy rain (0.4.9)
+
+The fixed Rain preset is now moderate; Heavy rain uses the full rain and wetness envelope and can trigger temporary traffic skids. See [Heavy Rain & Traffic Skids](heavy-rain.md) for current parameters.

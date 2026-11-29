@@ -26,7 +26,7 @@ The existing guardrail streaming window covers approximately 80 m ahead and behi
 
 ## Player experience
 
-The first advance sign appears 200 m before the exit, followed by an exit sign near the opening and service and entrance signs on the branch. Slow down, steer right into the exit and follow the road. The trip label changes to SERVICE when on the branch outside the motorway shoulder. Cruise assistance is disabled on the service road; manually check mirrors and merge. AI remains on the motorway and still responds to the player near the merge. The road remains open in both directions for manual manoeuvres; reverse and parking work as before. No AI service-road routing or parking is implemented.
+The first advance sign appears 200 m before the exit, followed by an exit sign near the opening and service and entrance signs on the branch. Slow down, steer right into the exit and follow the road. The trip label changes to SERVICE when on the branch outside the motorway shoulder. Cruise assistance is disabled on the service road; manually check mirrors and merge. Motorway AI responds to the player near the merge. Station visitors use the service road and join the motorway when there is a safe gap. The road remains open in both directions for manual manoeuvres; reverse and parking work as before.
 
 ## Validation
 
@@ -34,4 +34,4 @@ The first advance sign appears 200 m before the exit, followed by an exit sign n
 - Headless Rapier regression crosses the old guardrail position and checks normal grip on the branch. Run `npm run test:physics` locally to verify it.
 - Manual acceptance: drive through the first exit at moderate speed; remain on pavement without a collision warning; stop, reverse, and resume; merge manually; verify the main and branch rails are solid and the opposite carriageway is still separated. Repeat across a floating-origin shift.
 
-This release does not include petrol stations, parking lots, refuelling or repair transactions. These are planned for the following service-area iterations. Geometry and speeds are gameplay calibrations, not road engineering specifications.
+Petrol stations, parking, refuelling, repairs and station traffic are implemented in subsequent releases. See [Station traffic](station-traffic.md). Geometry and speeds are gameplay calibrations, not road engineering specifications.

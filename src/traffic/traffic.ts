@@ -1,3 +1,6 @@
+import { StationTraffic, MAX_STATION_TRAFFIC } from './station-traffic.ts';
+import { SKID_DURATION, SKID_COOLDOWN, SKID_MIN_SPEED, skidChance, skidMotion, type TrafficSkid } from './skid.ts';
+import type { WeatherConditions } from '../core/weather.ts';
 import type { Signal } from '../core/equipment.ts';
 import { LANE_WIDTH, OPPOSITE_CENTER, roadCenter, roadSlope, STEP } from '../core/driving.ts';
 import { seededRandom } from '../core/scenery.ts';
@@ -9,6 +12,7 @@ import type { LaneChange, Follower } from './lane-change.ts';
 export const TRAFFIC_BEHIND = 160;
 export const TRAFFIC_AHEAD = 780;
 export const MAX_TRAFFIC = 48;
+export const MAX_SCENE_TRAFFIC = MAX_TRAFFIC + MAX_STATION_TRAFFIC;
 const BUFFER = 80;
 const MAX_PER_LANE = MAX_TRAFFIC / 6;
 const JITTER = 12;
@@ -34,6 +38,10 @@ export interface TrafficVehicle {
   readonly cooldown?: number;
   readonly lateralSpeed?: number;
   readonly contactYield?: number;
+  readonly skid?: TrafficSkid;
+  readonly hazardOn?: boolean;
+  /** Exact tangent for station manoeuvres, shared by renderer and colliders. */
+  readonly poseYaw?: number;
   /** -1 left, +1 right, in the driver's own direction. */
   readonly indicator?: -1 | 1;
   readonly indicatorOn?: boolean;
@@ -86,12 +94,15 @@ const halfLength = (v: TrafficVehicle) => VEHICLE_LENGTH[v.kind] / 2;
 export class Traffic {
   private ticks = 0;
   private weatherRisk = 0;
+  private nextSkidTick = 0;
+  private readonly skidRandom: () => number;
   private center = 0;
   private serial = 0;
   private streams: TrafficVehicle[][] = LANES.map(() => []);
+  readonly stations: StationTraffic;
   private readonly seed: number;
   private readonly allowLaneChanges: boolean;
-  constructor(seed = 2026, allowLaneChanges = true) { this.allowLaneChanges = allowLaneChanges; this.seed = seed; this.populate(0); }
+  constructor(seed = 2026, allowLaneChanges = true) { this.allowLaneChanges = allowLaneChanges; this.seed = seed; this.stations = new StationTraffic(seed); this.skidRandom = seededRandom(seed ^ 0x51c0a91); this.populate(0); }
   get time(): number { return this.ticks * STEP; }
   get activeCount(): number { return this.streams.reduce((n, lane) => n + lane.length, 0); }
 
@@ -136,6 +147,13 @@ export class Traffic {
   /** Return a stable snapshot of all active vehicles, including streaming margins. */
   activeVehicles(): TrafficVehicle[] { return this.streams.flat(); }
 
+  /** Shared scene and collision fleet, with a separate station budget. */
+  allVehicles(): TrafficVehicle[] { return [...this.activeVehicles(), ...this.stations.vehicles]; }
+  sampleScene(progress: number): TrafficVehicle[] {
+    if (!Number.isFinite(progress)) return [];
+    return [...this.sample(progress), ...this.stations.vehicles.filter(v=>v.progress>=progress-TRAFFIC_BEHIND && v.progress<=progress+TRAFFIC_AHEAD)];
+  }
+
   /** Clear nearby traffic on explicit player recovery, not during normal driving. */
   clearNear(progress: number): void {
     this.streams = this.streams.map(lane => lane.filter(v => Math.abs(v.progress - progress) > 20));
@@ -143,6 +161,7 @@ export class Traffic {
 
   /** Kinematic traffic reacts to a physical player contact without simulating a second rigid body. */
   reportContact(id: string): void {
+    this.stations.reportContact(id);
     this.streams = this.streams.map(lane => lane.map(v => v.id === id
       ? { ...v, speed: v.speed * .8, braking: true, contactYield: 1.5, cooldown: Math.max(v.cooldown ?? 0, 3) } : v));
   }
@@ -160,7 +179,7 @@ export class Traffic {
     let ahead: Leader | undefined, behind: Follower | undefined, rearGap = Infinity, rearSpeed = 0;
     let rearCar: TrafficVehicle | undefined;
     const d = car.direction;
-    for (const other of cars) {
+    for (const other of [...cars, ...this.stations.merging]) {
       if (other.id === car.id || other.direction !== d || !occupiesLane(other, lane)) continue;
       const separation = d * (other.progress - car.progress), gap = Math.abs(separation) - halfLength(car) - halfLength(other);
       if (separation >= 0) { if (!ahead || gap < ahead.gap) ahead = { gap, speed: other.speed }; }
@@ -186,7 +205,7 @@ export class Traffic {
   /** Reserve both lanes before signalling. Decisions are sequential at 2 Hz so
    * conflicting changes see earlier reservations; longitudinal motion uses a
    * common snapshot, followed by a front-to-back bumper clearance guard. */
-  step(player?: TrafficPlayer, weatherRisk = 0): void {
+  step(player?: TrafficPlayer, weatherRisk = 0, weather?: Readonly<WeatherConditions>): void {
     this.weatherRisk = Number.isFinite(weatherRisk) ? Math.max(0, Math.min(1, weatherRisk)) : 0;
     if (player && !finitePlayer(player)) return;
     const center = player?.progress ?? this.center;
@@ -195,10 +214,27 @@ export class Traffic {
     const from = center - TRAFFIC_BEHIND - BUFFER, to = center + TRAFFIC_AHEAD + BUFFER;
     this.ticks++;
     const cars = this.activeVehicles();
+    if (player) cars.push(...this.stations.step(player, cars, cars.length < MAX_TRAFFIC, this.weatherRisk));
+    const merging = this.stations.merging;
+    // One incident at a time, ahead of the player, never while changing lanes.
+    // Separate seeded stream keeps dry traffic and existing driver RNG unchanged.
+    if (player && weather && this.ticks % 60 === 0 && this.ticks >= this.nextSkidTick && !cars.some(v => v.skid)) {
+      const chance = skidChance(weather.intensity, weather.wetness);
+      if (chance > 0 && this.skidRandom() < chance) {
+        const candidates = cars.map((v, i) => ({ v, i })).filter(({v}) => v.direction === 1 && v.kind !== 'truck'
+          && !v.change && !v.skid && !(v.contactYield ?? 0) && v.speed >= SKID_MIN_SPEED
+          && v.progress - player.progress >= 30 && v.progress - player.progress <= 150);
+        if (candidates.length) {
+          const {v, i} = candidates[Math.floor(this.skidRandom() * candidates.length)];
+          cars[i] = { ...v, skid: { elapsed: 0, side: this.skidRandom() < .5 ? -1 : 1 } };
+          this.nextSkidTick = this.ticks + Math.ceil((SKID_DURATION + SKID_COOLDOWN) / STEP);
+        }
+      }
+    }
     if (this.allowLaneChanges && this.ticks % 30 === 0) {
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];
-        if (car.change || (car.cooldown ?? 0) > 0 || car.speed < 2) continue;
+        if (car.skid || car.change || (car.cooldown ?? 0) > 0 || car.speed < 2) continue;
         const current = this.neighbors(car, car.lane, cars, player).ahead;
         let best = .12 + .35 * this.weatherRisk, target = car.lane;
         for (const candidate of [car.lane - 1, car.lane + 1]) {
@@ -222,7 +258,7 @@ export class Traffic {
         let acceleration = profile.acceleration;
         for (const lane of lanes) {
           let leader: Leader | undefined;
-          for (const other of previous) {
+          for (const other of [...previous, ...merging.filter(v=>v.direction===d)]) {
             if (other.id === car.id || !occupiesLane(other, lane)) continue;
             const separation = d * (other.progress - car.progress);
             if (separation < 0) continue;
@@ -238,12 +274,19 @@ export class Traffic {
         }
         const contactYield = Math.max(0, (car.contactYield ?? 0) - STEP);
         if (contactYield > 0) acceleration = Math.min(acceleration, -1.5);
+        let skid = car.skid ? { ...car.skid, elapsed: car.skid.elapsed + STEP } : undefined;
+        if (skid) acceleration = Math.min(acceleration, -skidMotion(skid).deceleration);
         const motion = advanceDriver(car.speed, acceleration);
         let distance = motion.distance, speed = motion.speed;
         for (const { before, after } of moved) {
           if (!lanes.some(lane => occupiesLane(before, lane))) continue;
           const available = Math.max(0, d * (after.progress - car.progress) - halfLength(before) - halfLength(car) - profile.minimumGap);
           if (distance > available) { distance = available; speed = Math.min(speed, after.speed, distance / STEP); }
+        }
+        for (const other of merging) {
+          if (d!==1 || !lanes.includes(0) || other.progress<car.progress) continue;
+          const available=Math.max(0,other.progress-car.progress-halfLength(other)-halfLength(car)-profile.minimumGap);
+          if(distance>available) { distance=available; speed=Math.min(speed,other.speed,distance/STEP); }
         }
         const actualAcceleration = (speed - car.speed) / STEP;
         let lane = car.lane, offset = car.offset, change = car.change, lateralSpeed = 0;
@@ -260,7 +303,14 @@ export class Traffic {
             lane = change.target; offset = laneOffset(d, lane); change = undefined; cooldown = LANE_CHANGE_COOLDOWN; indicator = undefined; indicatorOn = false; lateralSpeed = 0;
           }
         }
-        const after = { ...car, lane, offset, change, cooldown, contactYield, lateralSpeed, indicator, indicatorOn, progress: car.progress + d * distance, speed,
+        if (skid) {
+          const slide = skidMotion(skid);
+          offset = laneOffset(d, lane) + slide.offset;
+          lateralSpeed = slide.lateralSpeed;
+          if (skid.elapsed >= SKID_DURATION) { skid = undefined; cooldown = Math.max(cooldown, LANE_CHANGE_COOLDOWN); }
+        }
+        const hazardOn = !!skid && Math.floor(skid.elapsed * 2) % 2 === 0;
+        const after = { ...car, lane, offset, change, cooldown, contactYield, lateralSpeed, indicator, indicatorOn, skid, hazardOn, progress: car.progress + d * distance, speed,
           acceleration: actualAcceleration, braking: actualAcceleration < -.6 || contactYield > 0 };
         moved.push({ before: car, after }); result.push(after);
       }
@@ -271,7 +321,7 @@ export class Traffic {
     for (let i = 0; i < LANES.length; i++) {
       const lane = LANES[i];
       for (const edge of [from, to]) {
-        if (retained.length >= MAX_TRAFFIC) break;
+        if (retained.length >= MAX_TRAFFIC - (merging.length ? 1 : 0)) break;
         const occupants = retained.filter(v => v.direction === lane.direction && occupiesLane(v, lane.lane));
         if (occupants.length < MAX_PER_LANE && occupants.every(v => Math.abs(v.progress - edge) >= lane.spacing)) retained.push(this.makeVehicle(i, edge));
       }
@@ -293,6 +343,6 @@ export function trafficPose(vehicle: TrafficVehicle, origin: number): { x: numbe
   return {
     x: roadCenter(vehicle.progress) + vehicle.offset * Math.hypot(1, slope),
     z: origin - vehicle.progress,
-    yaw: -Math.atan(slope + (vehicle.lateralSpeed ?? 0) / (vehicle.direction * Math.max(vehicle.speed, 8))) + (vehicle.direction === -1 ? Math.PI : 0),
+    yaw: vehicle.poseYaw ?? (-Math.atan(slope + (vehicle.skid ? 0 : (vehicle.lateralSpeed ?? 0)) / (vehicle.direction * Math.max(vehicle.speed, 8))) + (vehicle.direction === -1 ? Math.PI : 0) + (vehicle.skid ? skidMotion(vehicle.skid).yaw : 0)),
   };
 }

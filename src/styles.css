@@ -1,4 +1,4 @@
-/* Unified cockpit: one bottom-aligned layout, with independent driving zones. */
+/* Minimal cockpit: a single bottom row and a non-modal More panel. */
 :root {
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: #eef5f7; background: #17222c; color-scheme: dark; font-synthesis: none;
@@ -22,118 +22,105 @@ button:disabled { cursor: default; opacity: .65; }
 .left-mirror,.right-mirror { top: max(54px,calc(env(safe-area-inset-top) + 48px)); width: clamp(64px,11vw,120px); height: clamp(30px,8dvh,52px); }
 .left-mirror { left: max(6px,env(safe-area-inset-left)); }
 .right-mirror { right: max(6px,env(safe-area-inset-right)); }
-.topbar { position: absolute; z-index: 3; top: max(6px,env(safe-area-inset-top)); right: max(6px,env(safe-area-inset-right)); }
-#pause { width: 44px; height: 44px; display: grid; place-items: center; padding: 11px; border: 1px solid #8796a260; border-radius: 7px; background: #172129e8; }
-#pause svg, #dashboard-toggle svg, .quick-controls svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
+/* One bottom row. The panel is out of flow, so opening it never moves a held pedal. */
 .cockpit {
-  position: absolute; z-index: 2; bottom: 0; left: 0; right: 0;
-  display: grid; grid-template-columns: minmax(86px, 18%) minmax(0,1fr) minmax(96px,18%);
-  align-items: end; gap: 5px; padding: 4px max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));
-  pointer-events: none;
+  position: absolute; z-index: 3; bottom: 0; left: 0; right: 0;
+  --left: max(6px,env(safe-area-inset-left)); --right: max(6px,env(safe-area-inset-right));
+  --bottom: max(6px,env(safe-area-inset-bottom));
+  --wheel: clamp(64px, min(22dvh, 19vw), 164px);
+  --target: clamp(44px, 8vw, 76px);
+  --row-height: max(var(--wheel), 66px);
+  padding: 4px var(--right) var(--bottom) var(--left); pointer-events: none;
 }
-.cockpit::before { content: ""; position: absolute; z-index: -1; inset: auto 0 0; height: clamp(44px,17dvh,128px); background: linear-gradient(#343a40,#171c21); border-top: 1px solid #6c747a; pointer-events: none; }
-.wheel-control { position: relative; justify-self: center; align-self: end; width: min(100%, 30dvh, 250px); aspect-ratio: 1; display: grid; place-items: center; cursor: grab; pointer-events: auto; touch-action: none; filter: drop-shadow(0 3px 3px #0008); }
+.driving-row {
+  display: grid; grid-template-columns: var(--target) var(--wheel) var(--target) minmax(90px,1fr) repeat(3,var(--target));
+  align-items: center; gap: 4px; min-height: var(--row-height);
+  width: min(100%, 1100px); margin-inline: auto;
+}
+.driving-row > * { min-width: 0; }
+.wheel-control { width: var(--wheel); aspect-ratio: 1; display: grid; place-items: center; cursor: grab; pointer-events: auto; touch-action: none; filter: drop-shadow(0 3px 3px #0008); }
 .wheel-control.held { cursor: grabbing; }
 .wheel-control svg { width: 100%; height: 100%; transform-origin: center; will-change: transform; pointer-events: none; }
-.steer-hint { position: absolute; bottom: 15%; font-size: 8px; font-weight: 700; letter-spacing: .04em; background: #20262b; border-radius: 4px; padding: 2px 4px; white-space: nowrap; pointer-events: none; }
-.wheel-control.held .steer-hint { opacity: 0; }
-.pedals { display: flex; align-items: end; justify-content: flex-end; gap: 4px; pointer-events: none; }
-.pedal { flex: 1; min-width: 44px; max-width: 92px; height: clamp(58px,21dvh,150px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 4px; border: 1px solid #a3a9ad; border-radius: 7px; background: linear-gradient(145deg,#626a70,#2d343a 55%,#1a1e22); box-shadow: 0 2px 0 #080a0c; font-size: 9px; letter-spacing: .02em; touch-action: none; pointer-events: auto; }
-.pedal.gas { height: clamp(70px,26dvh,185px); }
-.pedal-grip { width: 66%; height: 50%; border-radius: 4px; background: repeating-linear-gradient(0deg,#1a242d 0 5px,#b7c1c4 5px 6px,#57636b 6px 9px); }
-.pedal.held { transform: translateY(2px); background: #385b4a; }
+.indicator,.more-button,.pedal,.more-panel button { border: 1px solid #77838d; border-radius: 7px; background: linear-gradient(#303a43,#151d24); color: #eef5f7; min-height: 44px; min-width: 44px; font-weight: 700; pointer-events: auto; }
+.indicator,.more-button { height: 48px; padding: 8px; display: grid; place-items: center; touch-action: none; }
+.indicator svg,.quick-controls svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
+.indicator.lit,.more-button[aria-expanded="true"],.more-panel button[aria-pressed="true"] { color: #a8e2b6; border-color: #8ecba4; background: #234337; }
+.indicator[aria-pressed="true"] { border-color: #8ecba4; }
+.more-button svg { width: 23px; height: 19px; fill: currentColor; pointer-events: none; }
+.more-button span { font-size: 10px; line-height: 1; }
+.pedal { height: 56px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px; padding: 4px 1px; font-size: 9px; touch-action: none; }
+.pedal.gas { height: 64px; }
+.pedal-grip { width: 65%; height: 45%; border-radius: 3px; background: repeating-linear-gradient(0deg,#1a242d 0 5px,#a4b0b5 5px 6px,#57636b 6px 9px); }
+.pedal.held { background: #385b4a; }
 .pedal.brake.held { background: #78463e; }
-.centre-console { min-width: 0; display: grid; gap: 3px; padding: 4px; border: 1px solid #65727a; border-radius: 10px 10px 6px 6px; background: linear-gradient(180deg,#282e34,#11171c 40%,#1a2025); box-shadow: inset 0 1px #ffffff28,0 3px 10px #0007; container-type: inline-size; }
-.instrument-row { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); gap: 3px; align-items: stretch; }
-.instrument-row:has(#instrument-cluster[hidden]) { grid-template-columns: minmax(0,1fr); }
-.instrument-cluster,.fuel-console { min-width: 0; border: 1px solid #414b53; border-radius: 5px; background: #0b1116; padding: 4px; font-variant-numeric: tabular-nums; }
-.instrument-cluster { display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-rows: 1fr auto; gap: 2px; align-items: center; }
-.speed-display { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; column-gap: 3px; row-gap: 1px; min-width: 0; line-height: 1; grid-column: 1; grid-row: 1; }
-.speed-display output { font-weight: 750; font-size: clamp(24px,4vw,34px); letter-spacing: -.05em; color: #f4fafc; }
-.unit { font-size: 9px; color: #a2b6c2; }
-.equipment-status { flex-basis: 100%; display: flex; justify-content: center; gap: 6px; color: #62727d; font-size: 12px; }
-.equipment-status .lit { color: #8de0a0; text-shadow: 0 0 5px currentColor; }
-#beam-lamp.high { color: #85caff; }
-.gear { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 3px; flex-basis: 100%; font-size: 12px; color: var(--accent); }
-#cruise-status { font-size: 9px; color: #a1b3c0; white-space: nowrap; }
-#cruise-status.active { color: #a8e2b6; }
-.dial { min-width: 0; text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center; }
-.dial svg { display: none; }
-.rpm-dial { grid-column: 2; grid-row: 1; gap: 3px; }
-.speed-dial { display: none; }
-.dial-label { font-size: 9px; color: #a8bccb; }
-.rpm-value { font-size: 14px; color: #e5eff4; }
-.trip { grid-column: 1/-1; display: flex; justify-content: center; flex-wrap: wrap; gap: 4px; border-top: 1px solid #343c43; font-size: 9px; padding-top: 2px; color: #a8bccb; }
-.trip strong { color: #e5eff4; }
-.trip small { font-size: inherit; }
-.fuel-console { display: flex; flex-direction: column; justify-content: center; gap: 3px; }
-.fuel-heading,.fuel-details,.condition-details { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 4px; font-size: 9px; color: #afc7d5; }
-.fuel-heading strong { font-size: 13px; color: #edf6fa; white-space: nowrap; }
-.fuel-details > span,.condition-reading { white-space: nowrap; }
-.fuel-details b { color: #edf6fa; font-weight: 650; }
-.fuel-gauge { height: 4px; border-radius: 3px; background: #394a54; overflow: hidden; flex: none; }
+.mini-dashboard { align-self: center; justify-self: stretch; max-width: 260px; min-width: 0; display: grid; gap: 3px; padding: 4px 6px; background: #10171ef5; border: 1px solid #63717b; border-radius: 7px; font-variant-numeric: tabular-nums; }
+.speed-display { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 4px; line-height: 1; }
+.speed-display output { font-size: clamp(22px,5dvh,38px); font-weight: 800; letter-spacing: -.04em; }
+.unit,#gear { font-size: 10px; }
+.unit { color: #a2b6c2; }
+#gear { color: var(--accent); margin-left: auto; }
+.fuel-console { display: grid; gap: 3px; }
+.fuel-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 3px; font-size: 9px; color: #afc7d5; }
+.fuel-heading strong { white-space: nowrap; color: #edf6fa; font-size: 11px; }
+.fuel-gauge { height: 4px; background: #394a54; border-radius: 3px; overflow: hidden; }
 #fuel-fill { width: 24%; height: 100%; background: #8ecba4; border-radius: inherit; }
 .fuel-console.low-fuel #fuel-fill { background: #f2bf63; }
-.fuel-console.low-fuel #fuel-status { color: #f2bf63; font-weight: 750; }
+.fuel-console.low-fuel #fuel-status { color: #f2bf63; }
 .fuel-console.empty-fuel #fuel-status { color: #ff9f86; }
-.condition-details { padding-top: 2px; border-top: 1px solid #39434a; }
-.condition-reading { display: inline-flex; align-items: center; gap: 2px; }
-.condition-reading svg { width: 10px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.3; }
-#condition-lamp { color: #8ecba4; font-weight: 750; }
-#condition-lamp.caution { color: #f2bf63; }
-#condition-lamp.critical { color: #ff9f86; }
-.console-status { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; min-width: 0; }
-.console-status:not(:has(> :not([hidden]))) { display: none; }
-.warning,.performance,.tilt-notice { font-size: 10px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; padding: 2px 4px; border-radius: 4px; background: #101a21; color: #b5c7d1; font-variant-numeric: tabular-nums; }
-.warning { flex-basis: 100%; }
-.warning,.tilt-notice { background: #422c18; color: #ffe7b8; }
-.console-actions { display: grid; gap: 3px; min-width: 0; }
-.quick-controls,.vehicle-tabs { display: grid; grid-template-columns: repeat(4,minmax(44px,1fr)); gap: 2px; }
-.vehicle-tabs { grid-template-columns: repeat(auto-fit,minmax(44px,1fr)); }
-.vehicle-controls { display: grid; gap: 3px; min-width: 0; }
-.operation-panel,.equipment-panel,.cruise-panel { display: grid; grid-template-columns: repeat(6,minmax(44px,1fr)); gap: 2px; }
-.centre-console button { min-width: 44px; min-height: 44px; padding: 0 2px; border: 1px solid #515b63; border-radius: 5px; background: linear-gradient(#343b41,#1e2429); font-size: 11px; font-weight: 700; pointer-events: auto; touch-action: none; }
-.quick-controls button,#dashboard-toggle { padding: 11px; display: grid; place-items: center; }
-.quick-controls svg,#dashboard-toggle svg { max-width: 22px; max-height: 22px; }
-.centre-console button[aria-pressed="true"] { color: #a8e2b6; border-color: #8ecba4; background: #234337; }
-.vehicle-tabs button[aria-expanded="true"] { background: #3a4249; border-color: #a2aab0; box-shadow: inset 0 -2px #c7d3dc; color: #fff; }
-#dashboard-toggle[aria-expanded="false"] { color: #87949d; }
+.mini-warning { display: block; min-width: 0; color: #ffca78; font-size: 9px; font-weight: 750; line-height: 1.15; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.more-panel { position: absolute; left: var(--left); right: var(--right); bottom: 100%; margin-inline: auto; width: min(calc(100% - var(--left) - var(--right)), 500px); max-height: calc(100dvh - var(--row-height) - var(--bottom) - max(12px,env(safe-area-inset-top)) - 14px); overflow: auto; overscroll-behavior: contain; touch-action: pan-y; pointer-events: auto; padding: 7px; border: 1px solid #687985; border-radius: 9px; background: #111a22f7; box-shadow: 0 5px 20px #0008; display: grid; gap: 5px; }
+.vehicle-controls { display: grid; gap: 4px; }
+.vehicle-tabs,.operation-panel,.equipment-panel,.cruise-panel,.quick-controls,.more-actions { display: grid; gap: 4px; grid-template-columns: repeat(3,minmax(44px,1fr)); }
+.vehicle-tabs { grid-template-columns: repeat(4,minmax(44px,1fr)); }
+.operation-panel,.cruise-panel { grid-template-columns: repeat(6,minmax(44px,1fr)); }
+.more-actions { grid-template-columns: repeat(2,minmax(44px,1fr)); }
+.more-panel button { padding: 4px; font-size: 12px; touch-action: manipulation; }
+.quick-controls button { display: grid; place-items: center; }
+.vehicle-tabs button[aria-expanded="true"] { border-color: #b4c3cf; background: #3a4249; }
 #parking-brake[aria-pressed="true"],#hazard[aria-pressed="true"] { color: #ffc2af; border-color: #f19882; background: #53312b; }
 #select-p,#select-r,#select-n,#select-d { font-size: 17px; }
-#signal-left,#signal-right,#hazard { font-size: 22px; }
-@container (max-width: 274px) {
-  .operation-panel,.equipment-panel,.cruise-panel { grid-template-columns: repeat(3,minmax(44px,1fr)); }
+.console-status { display: grid; gap: 3px; }
+.console-status:not(:has(> :not([hidden]))) { display: none; }
+.warning,.performance,.tilt-notice,.weather-status,#station-status { font-size: 11px; line-height: 1.25; overflow-wrap: anywhere; padding: 3px 5px; border-radius: 4px; background: #1c2933; color: #d2e0e7; }
+.warning,.tilt-notice { color: #ffe7b8; background: #422c18; }
+.vehicle-readings { min-width: 0; border-top: 1px solid #46535e; }
+.vehicle-readings summary { min-height: 44px; padding: 13px 4px; font-size: 12px; cursor: pointer; }
+.reading-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding: 4px; font-size: 12px; color: #afc7d5; font-variant-numeric: tabular-nums; }
+.equipment-status { display: flex; gap: 8px; color: #82949f; }
+.equipment-status .lit { color: #8de0a0; }
+#beam-lamp.high { color: #85caff; }
+#cruise-status { font-size: 11px; color: #afc7d5; }
+#cruise-status.active { color: #a8e2b6; }
+.trip,.fuel-details,.condition-details { display: flex; flex-wrap: wrap; gap: 4px; justify-content: space-between; }
+.fuel-details,.condition-details { grid-column: 1/-1; }
+.condition-reading { display: inline-flex; gap: 3px; align-items: center; }
+.condition-reading svg { width: 12px; height: 12px; stroke: currentColor; fill: none; }
+#condition-lamp { color: #8ecba4; }
+#condition-lamp.caution { color: #f2bf63; }
+#condition-lamp.critical { color: #ff9f86; }
+@media (orientation:landscape) and (max-width:620px) {
+  .cockpit { --target:44px; --wheel:clamp(60px,19dvh,92px); }
+  .driving-row { gap: 3px; }
 }
-@media (orientation: landscape) and (min-width: 1000px) and (min-height: 500px) {
-  .cockpit { grid-template-columns: minmax(0,1fr) minmax(0,2.6fr) minmax(0,1fr); gap: 14px; padding-block-start: 8px; }
-  .centre-console { gap: 5px; padding: 8px; }
-  .instrument-cluster { grid-template-columns: minmax(0,1fr) minmax(0,1.2fr) minmax(0,1fr); grid-template-rows: minmax(0,1fr) auto; }
-  .rpm-dial { grid-column: 1; }
-  .speed-display { grid-column: 2; flex-direction: column; align-items: center; gap: 3px; }
-  .speed-display output { font-size: clamp(32px,4vw,56px); }
-  .equipment-status,.gear { flex-basis: auto; }
-  .speed-dial { display: flex; grid-column: 3; grid-row: 1; }
-  .dial svg { display: block; width: 100%; max-width: 110px; }
-  .dial-track,.dial-ticks,.redline { fill: none; stroke: #364958; stroke-width: 3; }
-  .dial-ticks { stroke: #d5dbe0; stroke-width: 2; stroke-dasharray: 1.2 6.5; }
-  .redline { stroke: #db704f; }
-  .dial-numbers { fill: #dae0e4; font-size: 10px; text-anchor: middle; }
-  #rpm-needle,#speed-needle { transform-origin: 50px 50px; transform: rotate(-126deg); }
-  #rpm-needle path,#speed-needle path { stroke: #e7ecf0; stroke-width: 2.5; stroke-linecap: round; }
-  #rpm-needle circle,#speed-needle circle { fill: #e8edf0; }
-  .fuel-heading,.fuel-details,.condition-details,.trip,.dial-label { font-size: 12px; }
-  .fuel-heading strong { font-size: 20px; }
-  .fuel-gauge { height: 7px; }
-  .centre-console button { min-height: 48px; font-size: 13px; }
-  .pedal { font-size: 13px; }
+@media (orientation:landscape) and (min-width:1000px) and (min-height:500px) {
+  .driving-row { gap: 9px; }
+  .indicator,.more-button { height: 60px; }
+  .pedal { height: 80px; font-size: 12px; }
+  .pedal.gas { height: 92px; }
+  .mini-dashboard { padding: 7px 9px; }
+  .fuel-heading,.fuel-heading strong,#gear,.unit { font-size: 12px; }
 }
-@media (orientation: portrait) {
-  .cockpit { grid-template-columns: 1fr 1fr; gap: 5px; }
-  .centre-console { grid-column: 1/-1; grid-row: 1; }
-  .wheel-control { grid-column: 1; grid-row: 2; width: min(100%,32vw,165px); justify-self: start; }
-  .pedals { grid-column: 2; grid-row: 2; }
-  .pedal { height: clamp(60px,12dvh,120px); }
-  .pedal.gas { height: clamp(76px,15dvh,150px); }
+@media (orientation:portrait) {
+  .cockpit { --wheel:clamp(88px,28vw,140px); --row-height:calc(var(--wheel) + 76px); }
+  .driving-row { grid-template-columns: minmax(90px,1fr) repeat(3,minmax(44px,1fr)); min-height: 0; }
+  #quick-left { grid-column: 1; grid-row: 1; justify-self: center; width:44px; }
+  .wheel-control { grid-column: 2/4; grid-row: 1; justify-self:center; }
+  #quick-right { grid-column: 4; grid-row: 1; justify-self:center; width:44px; }
+  .mini-dashboard { grid-column:1; grid-row:2; }
+  .more-button { grid-column:2; grid-row:2; }
+  #brake { grid-column:3; grid-row:2; }
+  #gas { grid-column:4; grid-row:2; }
+  .operation-panel,.cruise-panel { grid-template-columns: repeat(3,minmax(44px,1fr)); }
   .left-mirror,.right-mirror { width: clamp(64px,20vw,110px); top: 16%; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
@@ -205,12 +192,8 @@ button:disabled { cursor: default; opacity: .65; }
 .overlay:has(#pump-panel:not([hidden]), #workshop-panel:not([hidden])) .menu { padding-block:12px; }
 .menu #reset { display: block; margin-top: 9px; background: #263743; color: #e5eef4; border: 1px solid #73818b; box-shadow: none; }
 
-/* Weather status stays in the centre console; never add a windscreen HUD. */
-.weather-status { color:#a8bac6; font-size:10px; line-height:1.2; text-align:center; overflow-wrap:anywhere; }
-
 /* Forward glass has no controls and cannot intercept steering or pedal touches. */
 #windscreen-effects { position:absolute; inset:0; width:100%; height:100%; z-index:1; pointer-events:none; }
-.quick-controls { grid-template-columns:repeat(5,minmax(44px,1fr)); }
 #wipers { padding:2px; font-size:9px; white-space:normal; line-height:1.15; }
 #wipers[data-mode]:not([data-mode="off"]) { color:#a8e2b6; border-color:#8ecba4; }
 

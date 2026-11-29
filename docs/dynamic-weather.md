@@ -1,6 +1,6 @@
 # Dynamic Weather
 
-Version 0.4.8 adds optional automatic weather alongside the existing fixed Clear and Rain presets. Open the gear icon, then select Weather → Automatic weather in Driving settings. Time of day remains independent, including the automatic day/night clock.
+Version 0.4.8 adds optional automatic weather alongside the existing fixed Clear and Rain presets. Open More → Settings / pause, then select Weather → Automatic weather in Driving settings. Time of day remains independent, including the automatic day/night clock.
 
 ## Simulation
 
@@ -21,3 +21,7 @@ ACC increases its time headway from 1.8 to 3 seconds and its minimum gap from 4 
 ## Tests
 
 `tests/dynamic-weather.test.ts` covers deterministic transitions, persistence, drying, manual presets, lighting, traction, audio, droplets, traffic and ACC. Rendering and browser tests check partial wetness and automatic-mode integration. Run `npm test` and `npm run test:browser` after installing dependencies.
+
+## Heavy rain (0.4.9)
+
+Fixed Heavy rain is now available, and sufficiently intense automatic rain can trigger the same traffic skids. See [Heavy Rain & Traffic Skids](heavy-rain.md).

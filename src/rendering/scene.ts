@@ -90,7 +90,7 @@ export class DrivingScene {
       }
     }
     this.highway.update(car.progress, car.worldOrigin);
-    const vehicles = this.traffic.sample(car.progress);
+    const vehicles = this.traffic.sampleScene(car.progress);
     this.trafficCount = vehicles.length;
     this.trafficModels.update(vehicles, car.worldOrigin);
     this.wetRoad.update(vehicles, car.progress, car.worldOrigin, dt, this.performance.scale, this.weather.night, this.weather.wetness > 0, this.darkness, this.weather.wetness);

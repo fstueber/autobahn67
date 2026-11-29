@@ -8,6 +8,7 @@ test('weather settings persist independently, update cockpit and keep the simula
   await page.goto('/');
   await expect(page.locator('#start')).toHaveText(/Start driving/);
   await page.locator('#start').click();
+  await page.locator('#more').click();
   await page.locator('#pause').click();
   await expect(page.locator('#overlay')).toBeVisible();
   await expect(page.locator('#daylight')).toHaveValue('day');
@@ -20,6 +21,7 @@ test('weather settings persist independently, update cockpit and keep the simula
   await page.reload();
   await expect(page.locator('#start')).toHaveText(/Start driving/);
   await page.locator('#start').click();
+  await page.locator('#more').click();
   await expect(page.locator('#weather-status')).toBeVisible();
   await page.locator('#pause').click();
   await expect(page.locator('#daylight')).toHaveValue('night');
@@ -27,7 +29,7 @@ test('weather settings persist independently, update cockpit and keep the simula
   await page.locator('#precipitation').selectOption('clear');
   await expect(page.locator('#weather-status')).toHaveText('Darkness · Clear · dry road');
   await page.locator('#daylight').selectOption('day');
-  await expect(page.locator('#weather-status')).toBeHidden();
+  await expect(page.locator('#weather-status')).toHaveJSProperty('hidden', true);
   expect(errors).toEqual([]);
 });
 
@@ -39,6 +41,7 @@ test('windscreen wipers cycle by pointer or keyboard and freeze during pause', a
   await page.goto('/');
   await page.locator('#start').click();
   await expect(page.locator('#overlay')).toBeHidden();
+  await page.locator('#more').click();
   await page.locator('#quick-panel-tab').click();
   const button = page.locator('#wipers'), glass = page.locator('#windscreen-effects');
   await expect(button).toHaveAttribute('data-mode','off');
@@ -118,5 +121,25 @@ test('automatic weather advances gradually, freezes while paused and restores it
   await expect(page.locator('#precipitation')).toHaveValue('auto');
   await page.locator('#precipitation').selectOption('clear');
   await expect(status).toHaveAttribute('data-road-wetness','0.0000');
-  await expect(status).toBeHidden();
+  await expect(status).toHaveJSProperty('hidden', true);
+});
+
+
+test('heavy rain can be selected independently and persists across reload', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('autobahn-unlimited.mobile.v1', JSON.stringify({ quality:'low', mirrorQuality:'off' }));
+  });
+  await page.goto('/');
+  await expect(page.locator('#start')).toHaveText(/Start driving/);
+  await page.locator('#settings summary').click();
+  await page.locator('#precipitation').selectOption('heavy');
+  await expect(page.locator('#weather-status')).toHaveText('Daylight · Heavy rain · wet road');
+  await expect(page.locator('#weather-status')).toHaveAttribute('data-rain-intensity','1.0000');
+  await expect(page.locator('#weather-help')).toContainText('traffic skids');
+  await page.reload();
+  await expect(page.locator('#start')).toHaveText(/Start driving/);
+  await page.locator('#settings summary').click();
+  await expect(page.locator('#precipitation')).toHaveValue('heavy');
+  await page.locator('#precipitation').selectOption('rain');
+  await expect(page.locator('#weather-status')).toHaveAttribute('data-rain-intensity','0.4500');
 });
