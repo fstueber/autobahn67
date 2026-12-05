@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ROAD_HALF, SHOULDER_WIDTH, OPPOSITE_CENTER } from '../src/core/driving.ts';
-import { junction, junctionAt, serviceSection, servicePavedRight, roadSurface, networkSigns, separatedAt, outerRailOffset, MAIN_RIGHT_RAIL, SERVICE_INTERVAL } from '../src/core/road-network.ts';
+import { junction, junctionAt, serviceSection, servicePavedRight, roadSurface, networkSigns, separatedAt, oppositeOuterRailOffset, outerRailOffset, MAIN_RIGHT_RAIL, SERVICE_INTERVAL } from '../src/core/road-network.ts';
 import { guardrailSpans, guardrailSegment, guardrailWindow, GUARDRAIL_MAX_COLLIDERS, GUARDRAIL_OFFSETS, ROAD_SAMPLE } from '../src/core/guardrails.ts';
 
 const j = junction(0);
@@ -57,7 +57,7 @@ test('guardrail openings have no old main rail; separated roads restore both inn
   }
   const p=j.serviceStart+40;
   const rails=guardrailSpans(p/ROAD_SAMPLE);
-  assert.equal(rails.length,5);
+  assert.equal(rails.length,7);
   assert.equal(rails[3].left,MAIN_RIGHT_RAIL);
   assert.equal(rails[4].left,serviceSection(p)!.left-.5);
 });
@@ -66,7 +66,8 @@ test('outer guardrail is continuous through ramps and supports rebasing', () => 
     const i=p/ROAD_SAMPLE,a=guardrailSpans(i),b=guardrailSpans(i+1);
     assert.equal(a[1].right,b[1].left);
     assert.equal(a[0].left,GUARDRAIL_OFFSETS[0]);
-    assert.equal(a[2].left,GUARDRAIL_OFFSETS[2]);
+    assert.equal(a[2].left,oppositeOuterRailOffset(p));
+    assert.equal(a[2].right,b[2].left);
     const g=guardrailSegment(i,a[1].left,0,a[1].right);
     const h=guardrailSegment(i,a[1].left,2048,a[1].right);
     assert.deepEqual(h,{...g,z:g.z+2048});

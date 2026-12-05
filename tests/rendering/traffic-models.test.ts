@@ -84,3 +84,15 @@ test('tractor uses the shared batches, including larger wheels and functional br
   assert.equal(batches.length,11);
   assert.ok(batches.every(batch=>batch.count<=batch.instanceMatrix.count));
 });
+
+test('garage traffic pitches the rendered vehicle to match a ramp without adding batches',()=>{
+  const scene=new THREE.Scene(),models=new TrafficModels(scene);
+  const vehicle=new Traffic().sample(0).find(v=>v.kind==='sedan')!;
+  const batch=scene.children[0] as THREE.InstancedMesh;
+  const matrix=new THREE.Matrix4(),rotation=new THREE.Quaternion(),position=new THREE.Vector3(),scale=new THREE.Vector3();
+  const pitch=.15,yaw=.8;
+  models.update([{...vehicle,groundY:-5,poseYaw:yaw,posePitch:pitch}],0);
+  batch.getMatrixAt(0,matrix);matrix.decompose(position,rotation,scale);
+  const expected=new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch,yaw,0,'YXZ'));
+  assert.ok(rotation.angleTo(expected)<.001);assert.equal(scene.children.length,11);
+});

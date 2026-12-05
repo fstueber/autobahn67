@@ -1,7 +1,7 @@
 import { kioskBoxes, kioskPoint, kioskPose } from './kiosk.ts';
 import { roadSlope } from './driving.ts';
 import { roadX } from './guardrails.ts';
-import { FIRST_EXIT, SERVICE_INTERVAL, RAMP_LENGTH, junction, FORECOURT_START, FORECOURT_END } from './road-network.ts';
+import { FIRST_EXIT, SERVICE_INTERVAL, RAMP_LENGTH, FORECOURT_START, FORECOURT_END, SERVICE_LENGTH, stationProgress, stationWorldOffset, stationDirection } from './road-network.ts';
 
 /** All dimensions are metres. Global progress grows along -Z. Both renderer
  * and physics use the same world-space pose; decorations are non-solid. */
@@ -14,35 +14,38 @@ export type RepairBay = FuelBay;
 export interface FacilitySign { progress: number; x: number; y: number; yaw: number; width: number; height: number; text: string }
 export interface ServiceArea { id: number; boxes: FacilityBox[]; bays: FuelBay[]; repairBays: RepairBay[]; carParking: FuelBay[]; truckParking: FuelBay[]; signs: FacilitySign[] }
 export const STATION_MAX_SOLIDS = 32;
-/** Enumerate intersecting station footprints; no facilities on opposite carriageway. */
+export const STATION_PAIR_MAX_SOLIDS = 2 * STATION_MAX_SOLIDS;
+/** Enumerate intersecting station footprints; both carriageways. */
 export function serviceAreaIds(from: number, to: number): number[] {
   if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return [];
   const first = Math.ceil((from - FIRST_EXIT - RAMP_LENGTH - FORECOURT_END) / SERVICE_INTERVAL);
   const last = Math.floor((to - FIRST_EXIT - RAMP_LENGTH - FORECOURT_START) / SERVICE_INTERVAL);
-  return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
+  const reverseFirst=Math.ceil((from-FIRST_EXIT-RAMP_LENGTH-SERVICE_LENGTH+FORECOURT_START)/SERVICE_INTERVAL);
+  const reverseLast=Math.floor((to-FIRST_EXIT-RAMP_LENGTH-SERVICE_LENGTH+FORECOURT_END)/SERVICE_INTERVAL);
+  return [...Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i),
+    ...Array.from({length:Math.max(0,reverseLast-reverseFirst+1)},(_,i)=>reverseFirst+i+.5)].sort((a,b)=>a-b);
 }
 /** Shared bay geometry, independent of visual facility generation. */
 function makeFuelBay(id: number, d: number, side: number): FuelBay {
-  const progress = junction(id).serviceStart + d;
-  return { id: `${id}:pump-${d}:${side}`, progress, x: roadX(progress, 49 + side * 4.4),
-    yaw: -Math.atan(roadSlope(progress)), width: 3.6, length: 8 };
+  const progress = stationProgress(id,d);
+  return { id: `${id}:pump-${d}:${side}`, progress, x: roadX(progress, stationWorldOffset(id,49 + side * 4.4)),
+    yaw: -Math.atan(roadSlope(progress)) + (stationDirection(id)===-1?Math.PI:0), width: 3.6, length: 8 };
 }
 function fuelBays(id: number): FuelBay[] {
   return [144,160,176].flatMap(d => [-1,1].map(side => makeFuelBay(id,d,side)));
 }
 /** Workshop bays face the open end of a drive-in garage. */
 function repairBays(id: number): RepairBay[] {
-  const progress = junction(id).serviceStart + 217;
+  const progress = stationProgress(id,217);
   return [62,68].map((offset, i) => ({ id: `${id}:repair-${i+1}`, progress,
-    x: roadX(progress, offset), yaw: -Math.atan(roadSlope(progress)), width: 4, length: 8 }));
+    x: roadX(progress, stationWorldOffset(id,offset)), yaw: -Math.atan(roadSlope(progress)) + (stationDirection(id)===-1?Math.PI:0), width: 4, length: 8 }));
 }
 /** Roof geometry is shared by the facility meshes, colliders and rain shelter.
  * Keep the actual rotated world-space boxes, not a separate approximate bay area. */
 export function serviceAreaRoofs(id: number): readonly [FacilityBox, FacilityBox] {
-  const start = junction(id).serviceStart;
   const roof = (name: string, d: number, offset: number, y: number, width: number, height: number, length: number, color: number): FacilityBox => {
-    const progress = start + d;
-    return { id: `${id}:${name}`, progress, x: roadX(progress, offset), yaw: -Math.atan(roadSlope(progress)),
+    const progress = stationProgress(id,d);
+    return { id: `${id}:${name}`, progress, x: roadX(progress, stationWorldOffset(id,offset)), yaw: -Math.atan(roadSlope(progress)) + (stationDirection(id)===-1?Math.PI:0),
       y, width, height, length, color, solid: true };
   };
   return [roof('canopy', 160, 49, 5.25, 17, .65, 52, 0xe4e5dc),
@@ -50,11 +53,10 @@ export function serviceAreaRoofs(id: number): readonly [FacilityBox, FacilityBox
 }
 /** Stable layout for each station; no external assets or random geometry. */
 export function serviceArea(id: number): ServiceArea {
-  const start = junction(id).serviceStart;
   const boxes: FacilityBox[] = [], bays: FuelBay[] = [], signs: FacilitySign[] = [];
   const pose = (d: number, offset: number) => {
-    const progress = start + d;
-    return { progress, x: roadX(progress, offset), yaw: -Math.atan(roadSlope(progress)) };
+    const progress = stationProgress(id,d);
+    return { progress, x: roadX(progress, stationWorldOffset(id,offset)), yaw: -Math.atan(roadSlope(progress)) + (stationDirection(id)===-1?Math.PI:0) };
   };
   const box = (name: string, d: number, offset: number, y: number, width: number, height: number, length: number, color: number, solid = false) =>
     boxes.push({ id: `${id}:${name}`, ...pose(d, offset), y, width, height, length, color, solid });
@@ -84,7 +86,7 @@ export function serviceArea(id: number): ServiceArea {
   // perpendicular, truck spaces longitudinal with forward-only departure.
   const carParking = Array.from({ length: 6 }, (_, i): FuelBay => ({
     id: `${id}:car-park-${i}`, ...pose(60 + (i + .5) * 3.2, 65),
-    yaw: -Math.PI / 2, width: 3.2, length: 5.5
+    yaw: -stationDirection(id)*Math.PI / 2, width: 3.2, length: 5.5
   }));
   for (let i = 0; i <= 6; i++) line(`car-line-${i}`, 60 + i * 3.2, 65, 5.5, .12);
   line('car-back', 69.6, 67.75, .12, 19.2);

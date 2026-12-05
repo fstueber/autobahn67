@@ -23,3 +23,9 @@ export function seededRandom(seed: number): () => number {
   let n = seed >>> 0;
   return () => { n = (Math.imul(1664525, n) + 1013904223) >>> 0; return n / 4294967296; };
 }
+
+/** Keep the same eight-chunk budget when the camera faces the other carriageway. */
+export function roadChunkWindow(progress:number,direction:1|-1=1):{first:number;last:number}{
+  const current=Math.floor(progress/CHUNK_LENGTH);
+  return direction===1?{first:current-2,last:current+5}:{first:current-5,last:current+2};
+}

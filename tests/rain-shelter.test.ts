@@ -12,7 +12,7 @@ const point = (roof: ReturnType<typeof serviceAreaRoofs>[number], u: number, v: 
 });
 
 test('actual canopy and garage roof boxes shelter all fuel and repair bays on curved roads', () => {
-  for (let id = -20; id <= 20; id++) {
+  for (let id = -20; id <= 20; id+=.5) {
     const area = serviceArea(id);
     for (const roof of serviceAreaRoofs(id)) assert.deepEqual(area.boxes.find(b => b.id === roof.id), roof);
     for (const bay of [...area.bays, ...area.repairBays]) {
@@ -24,7 +24,7 @@ test('actual canopy and garage roof boxes shelter all fuel and repair bays on cu
 test('rotated roof edges distinguish shelter from adjacent pavement and above-roof rain', () => {
   for (const box of serviceAreaRoofs(7)) {
     const roofs = rainSheltersNear(box.progress);
-    const roof = roofs.find(r => r.progress === box.progress)!;
+    const roof = roofs.find(r => r.progress === box.progress && r.x === box.x)!;
     for (const sign of [-1,1]) {
       assert.ok(rainSheltered([roof], point(box, sign*(box.width/2-.01), 0)));
       assert.ok(!rainSheltered([roof], point(box, sign*(box.width/2+.01), 0)));

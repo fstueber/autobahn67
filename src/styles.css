@@ -219,3 +219,15 @@ button:disabled { cursor: default; opacity: .65; }
 .walk-pad button { font-size:21px; }
 .walk-row button:active { background:#466374; }
 .walk-row button:disabled { opacity:.45; cursor:default; }
+
+/* Optional map lives inside More, never permanently over the windscreen. */
+.navigation-panel label,.navigation-panel small,.navigation-panel [data-navigation-status]{display:block;font-size:12px;margin:5px 2px;color:#cbd9e1;}
+.navigation-panel select{width:100%;min-height:44px;padding:6px;border:1px solid #687985;border-radius:6px;background:#1c2832;color:#eef5f7;font:inherit;}
+.navigation-panel svg{display:block;width:100%;height:auto;background:#1b2a30;border:1px solid #53636c;border-radius:6px;margin:6px 0;}
+.navigation-panel svg text{font:11px system-ui,sans-serif;fill:#e5edf0;}
+.nav-road{fill:none;stroke:#a2b0b6;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;}
+.nav-tunnel{fill:none;stroke:#e6d299;stroke-width:2;stroke-dasharray:3 2;pointer-events:none;}
+.nav-motorway{stroke:#77a8df;stroke-width:4;}.nav-scenic{stroke:#8cbb96;}.nav-place{fill:#e6d299;}.nav-position{fill:#fff;stroke:#2689e3;stroke-width:2;}
+.nav-target-main .nav-main,.nav-target-scenic .nav-scenic,.nav-target-motorway .nav-motorway{stroke:#ffd36c;stroke-width:5;}
+
+.nav-bridge{stroke:#d9bd81;stroke-width:4;}

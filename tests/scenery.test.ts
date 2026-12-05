@@ -1,3 +1,4 @@
+import { roadChunkWindow } from '../src/core/scenery.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CHUNK_LENGTH, gridPositions, roadsideSign, seededRandom } from '../src/core/scenery.ts';
@@ -25,4 +26,12 @@ test('scenery random sequences are repeatable and vary by seed', () => {
   assert.deepEqual(seq(-12), seq(-12));
   assert.notDeepEqual(seq(-12), seq(-11));
   assert.ok(seq(12).every(n => n >= 0 && n < 1));
+});
+
+test('opposite driving streams the same bounded number of road chunks toward negative progress',()=>{
+  for(const progress of [-10000,-160,-.1,0,160,2280,1e6]){
+    const a=roadChunkWindow(progress,1),b=roadChunkWindow(progress,-1);
+    assert.equal(a.last-a.first+1,8);assert.equal(b.last-b.first+1,8);
+    assert.equal(a.first-b.first,3);assert.equal(a.last-b.last,3);
+  }
 });

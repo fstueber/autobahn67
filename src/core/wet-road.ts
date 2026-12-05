@@ -18,7 +18,7 @@ export function wetAudioMix(raining: boolean, speedKmh: number, offroad: boolean
 export function wetTraffic(vehicles: readonly TrafficVehicle[], progress: number, scale: number): TrafficVehicle[] {
   if (!Number.isFinite(progress)) return [];
   const quality = clamp(Number.isFinite(scale) ? scale : 1, .4, 1);
-  return vehicles.filter(v => Number.isFinite(v.progress) && Number.isFinite(v.speed) && Math.abs(v.progress - progress) <= WET_EFFECT_RADIUS)
+  return vehicles.filter(v => v.groundY === undefined && Number.isFinite(v.progress) && Number.isFinite(v.speed) && Math.abs(v.progress - progress) <= WET_EFFECT_RADIUS)
     .sort((a, b) => Math.abs(a.progress - progress) - Math.abs(b.progress - progress) || a.id.localeCompare(b.id))
     .slice(0, Math.round(MAX_WET_VEHICLES * quality));
 }

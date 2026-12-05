@@ -1,10 +1,16 @@
+import { tunnelAt, tunnelBore, tunnelWetnessFactor } from './core/tunnel.ts';
+import { garageAt, GARAGE_COLOR_NAMES, type GarageBay } from './core/garage.ts';
+import { playerGarageBay } from './traffic/garage-traffic.ts';
+import { destinationNames } from './core/navigation.ts';
+import { onBridge } from './core/interchange.ts';
+import { NavigationPanel } from './input/navigation.ts';
 import { detectOffences, OffenceLog, speedLimitAt, type DrivingSample } from './core/regulations.ts';
 import { ruralTrafficWarning } from './traffic/rural-warning.ts';
-import { ruralAt, ruralSignalPhase, ruralSignalStops, ruralCenter, villageSideStreet, villageSideSignalPhase } from './core/rural-road.ts';
+import { ruralAt, onScenicRoad, ruralSignalPhase, ruralSignalStops, ruralCenter, villageSideStreet, villageSideSignalPhase } from './core/rural-road.ts';
 import { WalkingInput } from './input/walking.ts';
 import { distance as walkDistance, canExitCar, exitPoint, moveWalk, walkObstacles, walkSegment, type Obstacle } from './core/walking.ts';
 import { insideKiosk, nearbyProduct, type WalkPoint, type WalkPose } from './core/kiosk.ts';
-import { junctionAt } from './core/road-network.ts';
+import { stationAt } from './core/road-network.ts';
 import { serviceArea } from './core/service-area.ts';
 import { VEHICLE_LENGTH, VEHICLE_WIDTH } from './traffic/traffic.ts';
 import { DYNAMIC_WEATHER_KEY, parseDynamicWeather, selectPrecipitation, advanceWeather, weatherDescription } from './core/dynamic-weather.ts';
@@ -26,7 +32,7 @@ import type { CruiseAction } from './core/cruise.ts';
 import { cruiseLeader } from './traffic/cruise-leader.ts';
 import { VehicleEquipment } from './core/equipment.ts';
 import type { EquipmentAction } from './core/equipment.ts';
-import { roadOffset, roadSlope, STEP } from './core/driving.ts';
+import { roadOffset, roadSlope, STEP, OPPOSITE_CENTER } from './core/driving.ts';
 import { parseSettings } from './core/mobile.ts';
 import type { Quality, Sensitivity } from './core/mobile.ts';
 import type { MirrorQuality } from './core/mirrors.ts';
@@ -130,7 +136,7 @@ function updateWheel(t: Telemetry): void { wheelArt.style.transform = `rotate(${
 async function boot(): Promise<void> {
   await initializePhysics();
   const car = new Car(), traffic = new Traffic(), scene = new DrivingScene(element('view'), traffic);
-  car.setPumpOccupancy(bay => traffic.stations.occupied(bay));
+  car.setPumpOccupancy(bay => traffic.stations.occupied(bay)||traffic.oppositeStations.occupied(bay));
   car.setWeather(weather, conditions);
   let solar = clock.automatic ? solarState(clock.minute) : undefined;
   scene.setWeather(weather, solar, true, conditions);
@@ -141,7 +147,7 @@ async function boot(): Promise<void> {
   let walking:WalkPose|undefined, walkStation:number|undefined, carDoor:WalkPoint|undefined;
   let fixedWalkObstacles:Obstacle[]=[];
   const parkedCar=():Obstacle=>{const p=car.body.translation(),q=car.body.rotation();return {x:p.x,progress:car.progress,yaw:Math.atan2(2*(q.w*q.y+q.x*q.z),1-2*(q.y*q.y+q.x*q.x)),width:1.9,length:4.65};};
-  const walkingObstacles=(fixed:readonly Obstacle[]):Obstacle[]=>[...fixed,parkedCar(),...traffic.stations.vehicles.map(v=>{const p=trafficPose(v,0);return {x:p.x,progress:v.progress,yaw:p.yaw,width:VEHICLE_WIDTH[v.kind],length:VEHICLE_LENGTH[v.kind]};})];
+  const walkingObstacles=(fixed:readonly Obstacle[]):Obstacle[]=>[...fixed,parkedCar(),...[...traffic.stations.vehicles,...traffic.oppositeStations.vehicles].map(v=>{const p=trafficPose(v,0);return {x:p.x,progress:v.progress,yaw:p.yaw,width:VEHICLE_WIDTH[v.kind],length:VEHICLE_LENGTH[v.kind]};})];
   const nearCar=()=>!!walking&&!!carDoor&&walkStation!==undefined&&walkDistance(walking,carDoor)<=1.8&&walkSegment(walkStation,walking,carDoor,walkingObstacles(fixedWalkObstacles));
   const updateWalkUI=()=>{if(!walking||walkStation===undefined||!carDoor)return;
     const inside=insideKiosk(walkStation,walking), d=walkDistance(walking,carDoor), product=inside?nearbyProduct(walkStation,walking):undefined;
@@ -166,10 +172,12 @@ async function boot(): Promise<void> {
   const cruiseButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-cruise]')];
   // Reject assistance if the chassis points away from the local road heading.
   const aligned = () => {
-    if (roadSurface(car.progress, roadOffset(car.body.translation().x, car.progress)) !== 'motorway') return false;
+    const surface=roadSurface(car.progress, roadOffset(car.body.translation().x, car.progress),car.body.translation().y);
+    if(surface!=='motorway'&&surface!=='opposite')return false;
+    const direction=surface==='opposite'?-1:1;
     const q = car.body.rotation(), slope = roadSlope(car.progress);
     const forwardX = -2 * (q.x * q.z + q.w * q.y), forwardZ = -(1 - 2 * (q.x * q.x + q.y * q.y));
-    return (forwardX * slope - forwardZ) / Math.hypot(1, slope) > .8 && -car.body.linvel().z >= -.5;
+    return direction*(forwardX * slope - forwardZ) / Math.hypot(1, slope) > .8 && -direction*car.body.linvel().z >= -.5;
   };
   let displayedCruise = '';
   const updateCruise = () => {
@@ -191,7 +199,8 @@ async function boot(): Promise<void> {
   const routeLabel = element('route-label');
   const offences = new OffenceLog(), offenceEntries = element('offence-entries');
   const roadLimit = element('road-limit');
-  const drivingSample = (): DrivingSample => ({progress:car.progress,offset:offset(),speed:car.telemetry.speed,time:traffic.time});
+  const navigation = new NavigationPanel(element<HTMLDetailsElement>('navigation-panel'),morePanel);
+  const drivingSample = (): DrivingSample => ({progress:car.progress,offset:offset(),speed:car.telemetry.speed,time:traffic.time,height:car.body.translation().y});
   let displayedOffences = 0;
   const updateOffences = () => {
     if(displayedOffences===offences.total)return;
@@ -202,18 +211,45 @@ async function boot(): Promise<void> {
       return row;
     }));
   };
+  const garagePanel=element<HTMLDetailsElement>('garage-panel'), markParking=element<HTMLButtonElement>('mark-parking');
+  let parkingMarker:GarageBay|undefined;
+  const currentBay=()=>{
+    const p=car.body.translation(),q=car.body.rotation(),op=car.telemetry.operation;
+    const yaw=Math.atan2(2*(q.w*q.y+q.x*q.z),1-2*(q.y*q.y+q.z*q.z));
+    const v=car.body.linvel();
+    return playerGarageBay({x:p.x,progress:car.progress,y:p.y},yaw,Math.hypot(v.x,v.y,v.z),op.selector==='P'||op.parkingBrake,traffic.garage);
+  };
+  const parkingDescription=(bay:GarageBay)=>{
+    const at=garageAt(bay.progress,bay.x,bay.y+.65),r=ruralAt(bay.progress);
+    const name=at&&r?destinationNames(r)[at.garage.scenic?'hamlet':'village']:'Village';
+    return `${name} · B${bay.level} ${GARAGE_COLOR_NAMES[bay.level-1]} · Bay ${bay.number} · km ${(bay.progress/1000).toFixed(2)}`;
+  };
+  markParking.addEventListener('click',()=>{const bay=currentBay();if(bay){parkingMarker=bay;text(element('parking-marker'),parkingDescription(bay));}});
+  element('clear-parking-marker').addEventListener('click',()=>{parkingMarker=undefined;text(element('parking-marker'),'No marked parking spot.');});
   const updateRoute = () => {
-    const progress = car.progress, lateral = offset();
-    const limit = speedLimitAt(progress,lateral);
+    const progress = car.progress, lateral = offset(), height=car.body.translation().y;
+    const surface=roadSurface(progress,lateral,height);
+    const garage=garageAt(progress,car.body.translation().x,height);
+    const bore=tunnelBore(progress,lateral,height),tunnel=bore?tunnelAt(progress):undefined;
+    const parked=garage?currentBay():undefined;
+    garagePanel.hidden=!garage&&!parkingMarker;
+    markParking.disabled=!parked;
+    if(garage){
+      const level=garage.level, label=level===0?'Entrance ramp':`B${level} · ${GARAGE_COLOR_NAMES[level-1]}`;
+      text(element('garage-status'),`${label}${garage.ramp?' · Ramp':` · ${traffic.garage.freeBays(garage.garage,level)}/18 available`}${parked?` · Parked in bay ${parked.number}`:''}`);
+      if(warning.hidden)showWarning(car.telemetry.speed>15?'LIMIT 10 · Underground parking':parked?`PARKED B${level} · Bay ${parked.number}`:`${level?`GARAGE B${level}`:'GARAGE ENTRY'} · ${label}`);
+    }else text(element('garage-status'),'Not in an underground car park.');
+    const limit = speedLimitAt(progress,lateral,height);
     text(roadLimit,limit===null?'Speed limit: —':`Speed limit: ${limit} km/h`);
     updateOffences();
+    navigation.update(progress,lateral,height);
     const bay = isForecourt(progress, lateral) && fuelBayAt(progress, car.body.translation().x);
-    const availability = traffic.stations.availability(progress);
+    const availability = (lateral<OPPOSITE_CENTER?traffic.oppositeStations:traffic.stations).availability(progress);
     const stationStatus = element('station-status');
-    stationStatus.hidden = !availability || roadSurface(progress, lateral) !== 'service';
+    stationStatus.hidden = !availability || surface !== 'service';
     if (availability) text(stationStatus, `Fuel bays: ${availability.free}/${availability.total} free${availability.waiting ? ' · car waiting' : ''} · Car parking ${availability.parkingFree}/6 · Trucks ${availability.truckFree}/2 · Workshop ${availability.repairFree}/2`);
     const repairBay = isForecourt(progress, lateral) && repairBayAt(progress, car.body.translation().x);
-    text(routeLabel, repairBay ? 'REPAIR' : bay ? 'PUMP' : isForecourt(progress, lateral) ? 'STATION' : roadSurface(progress, lateral) === 'service' ? 'SERVICE' : roadSurface(progress,lateral)==='rural' ? 'LANDSTR.' : 'TRIP');
+    text(routeLabel, tunnel ? 'TUNNEL' : garage ? (garage.level?`B${garage.level}`:'GARAGE') : repairBay ? 'REPAIR' : bay ? 'PUMP' : isForecourt(progress, lateral) ? 'STATION' : surface === 'service' ? 'SERVICE' : surface==='rural' ? 'LANDSTR.' : surface==='interchange' ? 'JUNCTION' : surface==='opposite' ? 'AUTOBAHN' : 'TRIP');
     if (repairBay && (warning.hidden || car.telemetry.condition.disabled && !car.telemetry.fuel.empty && car.collisionTime <= 0)) {
       const status = car.workshopAccess.status;
       const hint = status === 'occupied' ? 'WORKSHOP BUSY · Choose another bay or wait' : status === 'ready' ? 'REPAIR · Pause for service' : status === 'park' ? 'REPAIR · Select P or apply parking brake' : status === 'engine' ? 'REPAIR · Switch off engine' : status === 'align' ? 'REPAIR · Align car with bay' : status === 'moving' ? 'REPAIR · Stop car' : '';
@@ -224,9 +260,9 @@ async function boot(): Promise<void> {
       const hint = status === 'occupied' ? 'PUMP BUSY · Choose another bay or wait' : status === 'ready' ? 'PUMP · Pause to refuel' : status === 'park' ? 'PUMP · Select P or apply parking brake' : status === 'engine' ? 'PUMP · Switch off engine' : status === 'align' ? 'PUMP · Align car with bay' : status === 'moving' ? 'PUMP · Stop car' : '';
       if (hint) showWarning(hint);
     }
-    if (availability && !bay && !repairBay && warning.hidden && roadSurface(progress,lateral)==='service') showWarning(availability.free ? `PUMPS ${availability.free}/${availability.total} · Free fuel bays` : 'PUMPS BUSY · Wait for a free bay');
-    const rural = roadSurface(progress,lateral)==='rural' ? ruralAt(progress) : undefined;
-    if(rural && warning.hidden){
+    if (availability && !bay && !repairBay && warning.hidden && surface==='service') showWarning(availability.free ? `PUMPS ${availability.free}/${availability.total} · Free fuel bays` : 'PUMPS BUSY · Wait for a free bay');
+    const rural = surface==='rural' ? ruralAt(progress) : undefined;
+    if(rural && !onScenicRoad(progress,lateral,rural) && warning.hidden){
       const light=rural.signal;
       const direction=car.body.linvel().z>1? -1:1;
       const distance=light===undefined?Infinity:direction*(light-progress)-8;
@@ -244,7 +280,7 @@ async function boot(): Promise<void> {
       else if(rural.roundabout!==undefined&&Math.abs(progress-rural.roundabout)<65)showWarning('ROUNDABOUT · Keep right · 30 km/h');
       else if(advisory)showWarning(advisory);
     }
-    const incident = roadSurface(progress, lateral) === 'motorway' ? traffic.incidentAhead(progress) : undefined;
+    const incident = surface === 'motorway' ? traffic.incidentAhead(progress) : undefined;
     if (incident && warning.hidden) {
       const lane = ['right', 'middle', 'left'][incident.lane];
       showWarning(`${incident.queued ? 'QUEUE' : 'BREAKDOWN'} · ${Math.ceil(incident.distance)} m to obstruction · ${lane} lane blocked · Slow down`);
@@ -252,6 +288,7 @@ async function boot(): Promise<void> {
     const latest=offences.recent[0];
     if(latest&&traffic.time-latest.time<4&&(warning.hidden||warning.textContent?.startsWith('LIMIT ')))showWarning(latest.kind==='speeding'?`SPEED CAMERA · ${Math.round(latest.speed)} km/h in ${latest.limit} zone`:'RED LIGHT VIOLATION · Recorded');
     if(warning.hidden&&limit!==null&&car.telemetry.speed>limit+5)showWarning(`LIMIT ${limit} · Slow down`);
+    if(warning.hidden&&tunnel&&equipment.state.beam==='off')showWarning('TUNNEL · Switch on low beams');
   };
   let displayedEquipment = '';
   const updateEquipment = () => {
@@ -497,7 +534,7 @@ async function boot(): Promise<void> {
   const canLeave=()=>{const p=parkedCar(),op=car.telemetry.operation,v=car.body.linvel();const q=car.body.rotation();return canExitCar(p,Math.hypot(v.x,v.z),1-2*(q.x*q.x+q.z*q.z),op);};
   const updateExitButton=()=>{const p=parkedCar();exitButton.hidden=!isForecourt(p.progress,roadOffset(p.x,p.progress));exitButton.disabled=!canLeave();exitButton.title=canLeave()?'Leave car':'Stop, select P or parking brake, and switch off engine';};
   const leaveCar=()=>{if(paused||graphicsLost||walking||!canLeave())return;
-    const p=parkedCar(),id=junctionAt(p.progress)?.id;if(id===undefined)return;
+    const p=parkedCar(),id=stationAt(p.progress,roadOffset(p.x,p.progress));if(id===undefined)return;
     const fixed=walkObstacles(serviceArea(id).boxes),door=exitPoint(id,p,walkingObstacles(fixed));
     if(!door){operationNotice='No space to leave car · Reposition';operationNoticeUntil=performance.now()+3000;updateHUD(car.telemetry);return;}
     walkStation=id;fixedWalkObstacles=fixed;carDoor=door;walking={...door,yaw:p.yaw,pitch:0};scene.walking=walking;
@@ -542,7 +579,7 @@ async function boot(): Promise<void> {
   const operateEquipment = (action: EquipmentAction | 'horn') => {
     if (paused || graphicsLost) return;
     if (action === 'horn') { audio.horn(); return; }
-    equipment.toggle(action, offset());
+    equipment.toggle(action, offset()*traffic.viewDirection);
     if (equipment.state.signal !== 'off' && (action === 'left' || action === 'right' || action === 'hazard')) audio.indicatorClick();
     updateEquipment();
   };
@@ -571,7 +608,7 @@ async function boot(): Promise<void> {
     element<HTMLDetailsElement>('settings').open = false;
     pause('Service and roadside assistance. Park in a marked bay to refuel or repair.');
   });
-  element('reset').addEventListener('click', () => { if (graphicsLost) return; stopService(); pump.reset(); workshop.reset(); input.clear(); cancelCruise(); audio.resetTransient(); car.reset(); updateRoute(); equipment.rebase(offset()); updateEquipment(); traffic.clearNear(car.progress); accumulator = 0; updateHUD(car.telemetry, car.collisionTime > 0); updateWheel(car.telemetry); scene.render(car, true); drawGlass(); if (paused) updateAssistance(); });
+  element('reset').addEventListener('click', () => { if (graphicsLost) return; stopService(); pump.reset(); workshop.reset(); input.clear(); cancelCruise(); audio.resetTransient(); car.reset(); updateRoute(); equipment.rebase(offset()*traffic.viewDirection); updateEquipment(); traffic.clearNear(car.progress); accumulator = 0; updateHUD(car.telemetry, car.collisionTime > 0); updateWheel(car.telemetry); scene.render(car, true); drawGlass(); if (paused) updateAssistance(); });
   window.addEventListener('keydown', e => { if (e.code === 'Escape' && !e.defaultPrevented && !(e.target instanceof HTMLSelectElement) && started && !graphicsLost) { e.preventDefault(); if (paused && servicing()) { stopService(); updateAssistance(); } else if (paused) resume(); else pause(); } });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); input.clear(); input.tilt.invalidate(); } });
   window.addEventListener('pagehide', () => { pause(); input.clear(); input.tilt.invalidate(); });
@@ -610,17 +647,26 @@ async function boot(): Promise<void> {
         const beforeDrive = drivingSample();
         if (weather.precipitation === 'auto') { advanceWeather(conditions, STEP); car.setWeather(weather, conditions); }
         const weatherRisk = Math.max(conditions.intensity, conditions.wetness);
-        traffic.step({ progress, offset: roadOffset(car.body.translation().x, progress), speed: walking?0:-car.body.linvel().z, signal: equipment.state.signal,walker:walking }, weatherRisk, conditions);
+        // A vehicle on the elevated deck is not a leader on the motorway below.
+        const pose=car.body.translation();
+        const underground=!!garageAt(progress,pose.x,pose.y);
+        const elevated=pose.y>2.5&&onBridge(progress,offset(),pose.y);
+        // Keep the existing viewing direction during the transverse crossing to
+        // avoid constantly rebuilding chunks when nearly perpendicular to the road.
+        const q=car.body.rotation(), heading=1-2*(q.x*q.x+q.y*q.y);
+        const viewDirection=heading>.6?1:heading<-.6?-1:traffic.viewDirection;
+        if(viewDirection!==traffic.viewDirection)equipment.rebase(offset()*viewDirection);
+        traffic.step({ progress, offset: elevated||underground?1000:offset(), speed: walking||elevated||underground?0:-car.body.linvel().z, garagePlayer:{x:pose.x,progress,y:pose.y}, signal: equipment.state.signal,walker:walking,viewDirection }, weatherRisk, conditions);
         if(walking && walkStation!==undefined){
           const control=walkingInput.read(STEP);walking={...walking,yaw:walking.yaw+control.yaw,pitch:Math.max(-1.1,Math.min(1.1,walking.pitch+control.pitch))};
           walking=moveWalk(walkStation,walking,control.forward,control.side,STEP,walkingObstacles(fixedWalkObstacles));scene.walking=walking;
           if(clock.automatic)advanceClock(clock,STEP);if(clock.automatic||weather.precipitation==='auto')clockVisualElapsed+=STEP;accumulator-=STEP;continue;
         }
         const vehicles = traffic.allVehicles();
-        const surface = roadSurface(progress, offset());
-        if (surface !== 'motorway' && cruise.state.active) cancelCruise();
-        const lead = cruise.state.active && cruise.state.mode === 'adaptive' ? cruiseLeader(progress, offset(), vehicles) : undefined;
-        const controls = cruise.apply(input.read(), car.telemetry, aligned() && car.collisionTime <= 0, lead, weatherRisk);
+        const surface = roadSurface(progress, offset(),car.body.translation().y);
+        if (surface !== 'motorway' && surface !== 'opposite' && cruise.state.active) cancelCruise();
+        const lead = cruise.state.active && cruise.state.mode === 'adaptive' ? cruiseLeader(progress, offset(), vehicles,surface==='opposite'?-1:1) : undefined;
+        const controls = cruise.apply(input.read(), car.telemetry, aligned() && car.collisionTime <= 0, lead, weatherRisk*tunnelWetnessFactor(progress,offset(),pose.y));
         throttle = controls.brake > 0 ? 0 : controls.throttle;
         const beforeSpeed = car.telemetry.speed;
         car.step(controls, vehicles);
@@ -630,8 +676,8 @@ async function boot(): Promise<void> {
         if (car.collisionTime > 0 || car.recoveryCount !== recovery || !car.telemetry.operation.running || car.telemetry.condition.hot) cancelCruise();
         if (car.contactIds.length || car.guardrailContact || car.facilityContact) audio.collision(beforeSpeed);
         for (const id of car.contactIds) traffic.reportContact(id);
-        if (car.recoveryCount !== recovery) { traffic.clearNear(car.progress); equipment.rebase(offset()); audio.resetTransient(); recovered = true; }
-        else if (equipment.step(STEP, offset(), car.telemetry.steer, car.telemetry.operation.selector === 'D' && -car.body.linvel().z > 2)) audio.indicatorClick();
+        if (car.recoveryCount !== recovery) { traffic.clearNear(car.progress); equipment.rebase(offset()*traffic.viewDirection); audio.resetTransient(); recovered = true; }
+        else if (equipment.step(STEP, offset()*traffic.viewDirection, car.telemetry.steer, car.telemetry.operation.selector === 'D' && -traffic.viewDirection*car.body.linvel().z > 2)) audio.indicatorClick();
         accumulator -= STEP;
         if (stranded()) { pause(); break; }
       }
@@ -643,12 +689,12 @@ async function boot(): Promise<void> {
         // Rotate the chassis-local +X axis into world space for stereo placement.
         const rightX = 1 - 2 * (q.y * q.y + q.z * q.z), rightZ = 2 * (q.x * q.z - q.w * q.y);
         const length = Math.hypot(rightX, rightZ) || 1;
-        const sources = traffic.sampleScene(car.progress).map(vehicle => {
+        const sources = traffic.sampleScene(car.progress).filter(v=>Math.abs((v.groundY??0)+.65-p.y)<2.5).map(vehicle => {
           const pose = trafficPose(vehicle, car.worldOrigin);
           return { id: vehicle.id, x: pose.x, z: pose.z, vx: -Math.sin(pose.yaw) * vehicle.speed, vz: -Math.cos(pose.yaw) * vehicle.speed,
             speed: vehicle.speed, truck: vehicle.kind === 'truck' || vehicle.kind === 'tractor', acceleration: vehicle.acceleration };
         });
-        audio.update({ ...car.telemetry, throttle: car.telemetry.operation.running ? throttle : 0 }, { x: p.x, z: p.z, vx: v.x, vz: v.z, rightX: rightX / length, rightZ: rightZ / length }, sources, rainIntensity > 0, rainIntensity, conditions.wetness);
+        audio.update({ ...car.telemetry, throttle: car.telemetry.operation.running ? throttle : 0 }, { x: p.x, z: p.z, vx: v.x, vz: v.z, rightX: rightX / length, rightZ: rightZ / length }, sources, rainIntensity > 0, rainIntensity, p.y<0&&garageAt(car.progress,p.x,p.y)?0:conditions.wetness*tunnelWetnessFactor(car.progress,offset(),p.y));
       }
       if (!paused && !walking) { glass.step(frameDt, rainIntensity > 0, car.telemetry.speed, rainIntensity); drawGlass(); }
     }

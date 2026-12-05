@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { MAX_SCENE_TRAFFIC } from '../../src/traffic/traffic.ts';
 
 // These scenarios exercise controls, not rendering quality. Use supported
 // settings to avoid competing with several software-rendered mirror cameras
@@ -219,13 +220,13 @@ test('traffic is populated at startup and remains bounded during driving', async
   await page.locator('#show-fps').check();
   const trafficCount = async () => Number((await page.locator('#performance').textContent())?.match(/(\d+) vehicles/)?.[1] ?? 0);
   await expect.poll(trafficCount).toBeGreaterThan(12);
-  expect(await trafficCount()).toBeLessThanOrEqual(60);
+  expect(await trafficCount()).toBeLessThanOrEqual(MAX_SCENE_TRAFFIC);
   await page.locator('#start').click();
   await page.keyboard.down('ArrowUp');
   try {
     await expect.poll(async () => Number(await page.locator('#speed').textContent()), { timeout: 15000 }).toBeGreaterThan(20);
     expect(await trafficCount()).toBeGreaterThan(12);
-    expect(await trafficCount()).toBeLessThanOrEqual(60);
+    expect(await trafficCount()).toBeLessThanOrEqual(MAX_SCENE_TRAFFIC);
   } finally { await page.keyboard.up('ArrowUp'); }
   await openMore(page); await page.getByRole('button', { name: 'Settings and pause' }).click();
   const count = await trafficCount();

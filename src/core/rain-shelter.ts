@@ -1,3 +1,7 @@
+import { roadX } from './guardrails.ts';
+import { TUNNEL_LEFT, TUNNEL_RIGHT, TUNNEL_ROOF, TUNNEL_WALL, tunnelsNear } from './tunnel.ts';
+import { garagePoint, garagesNear, GARAGE_ENTRY, GARAGE_END, GARAGE_HALF } from './garage.ts';
+import { BRIDGE_HALF, BRIDGE_HEIGHT, interchanges } from './interchange.ts';
 import { kioskRoof } from './kiosk.ts';
 import { serviceAreaIds, serviceAreaRoofs } from './service-area.ts';
 
@@ -10,10 +14,29 @@ export interface RainPoint { x: number; y: number; progress: number }
 
 /** The camera-relative rain volume extends less than 40 m in any direction. */
 export function rainSheltersNear(progress: number): RainShelter[] {
-  return serviceAreaIds(progress - 60, progress + 60).flatMap(id => [...serviceAreaRoofs(id), kioskRoof(id)].map(roof => ({
+  const roofs=serviceAreaIds(progress - 60, progress + 60).flatMap(id => [...serviceAreaRoofs(id), kioskRoof(id)].map(roof => ({
     x: roof.x, progress: roof.progress, cos: Math.cos(roof.yaw), sin: Math.sin(roof.yaw),
     halfWidth: roof.width / 2, halfLength: roof.length / 2, top: roof.y + roof.height / 2,
   })));
+  for(const j of interchanges(progress-60,progress+60))if(Math.abs(j.progress-progress)<=60){
+    // The full-height span covers both motorway carriageways. Rain on the deck
+    // is unaffected because its camera is above the roof volume.
+    roofs.push({x:(j.highWest+j.highEast)/2,progress:j.progress,cos:1,sin:0,halfWidth:(j.highEast-j.highWest)/2,halfLength:BRIDGE_HALF,top:BRIDGE_HEIGHT});
+  }
+  for(const g of garagesNear(progress-60,progress+60)){
+    const p=garagePoint(g,(GARAGE_ENTRY+GARAGE_END)/2,0);
+    roofs.push({x:p.x,progress:p.progress,cos:1,sin:0,halfWidth:(GARAGE_END-GARAGE_ENTRY)/2,halfLength:GARAGE_HALF,top:0});
+  }
+  for(const t of tunnelsNear(progress-60,progress+60)) {
+    // Short, conservative roof slabs follow motorway curvature. The same
+    // lateral bounds and roof elevation are used by the physical tunnel.
+    for(let a=Math.max(t.start,Math.floor((progress-60)/4)*4);a<Math.min(t.end,progress+60);a+=4){
+      const b=Math.min(a+4,t.end), left=Math.min(roadX(a,TUNNEL_LEFT-TUNNEL_WALL),roadX(b,TUNNEL_LEFT-TUNNEL_WALL));
+      const right=Math.max(roadX(a,TUNNEL_RIGHT+TUNNEL_WALL),roadX(b,TUNNEL_RIGHT+TUNNEL_WALL));
+      roofs.push({x:(left+right)/2,progress:(a+b)/2,cos:1,sin:0,halfWidth:(right-left)/2,halfLength:(b-a)/2,top:TUNNEL_ROOF});
+    }
+  }
+  return roofs;
 }
 
 /** Does any part of a streak intersect the vertical volume below a roof?

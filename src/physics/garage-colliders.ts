@@ -1,0 +1,60 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import { garageBoxes, garageHole, garageRampMesh, garageRamps, garagesNear } from '../core/garage.ts';
+
+/** A bounded excavation in the ground slab, and the five actual underground decks. */
+export class GarageColliders {
+  private readonly world: RAPIER.World;
+  private ground: RAPIER.Collider[] = [];
+  private solids: RAPIER.Collider[] = [];
+  private barriers = new Set<number>();
+  private id: string|undefined;
+  private origin = NaN;
+  private touching = false;
+  constructor(world:RAPIER.World) { this.world=world; }
+  get count():number {return this.solids.length;}
+  containsBarrier(c:RAPIER.Collider):boolean {return this.barriers.has(c.handle);}
+  clearContact():void {this.touching=false;}
+  sync(progress:number,origin:number):void {
+    const g=garagesNear(progress-55,progress+55)[0];
+    if(g?.id===this.id&&this.ground.length&&(!g||origin===this.origin))return;
+    if(g?.id!==this.id||!this.ground.length) {
+      for(const c of this.solids)this.world.removeCollider(c,true);
+      this.solids=[];this.barriers.clear();this.touching=false;
+      if(g){
+        for(const b of garageBoxes(g)){
+          if(b.kind!=='floor'&&b.kind!=='wall'&&b.kind!=='column')continue;
+          const c=this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.width/2,b.height/2,b.length/2).setTranslation(b.x,b.y,origin-b.progress).setFriction(.4).setRestitution(0));
+          this.solids.push(c);if(b.kind!=='floor')this.barriers.add(c.handle);
+        }
+        for(const ramp of garageRamps())for(const part of ['surface','rail'] as const){
+          if(part==='rail'&&ramp.level===0)continue; // entrance retaining walls already cover it
+          const m=garageRampMesh(g,ramp,g.progress,part);
+          const c=this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.vertices,m.indices).setTranslation(0,0,origin-g.progress).setFriction(.4).setRestitution(0));
+          this.solids.push(c);if(part==='rail')this.barriers.add(c.handle);
+        }
+      }
+    }else if(g){
+      for(const c of this.solids){const t=c.translation();c.setTranslation({x:t.x,y:t.y,z:t.z+origin-this.origin});}
+    }
+    for(const c of this.ground)this.world.removeCollider(c,true);
+    this.ground=[];
+    const slab=(x0:number,x1:number,z0:number,z1:number)=>{
+      if(x1<=x0||z1<=z0)return;
+      this.ground.push(this.world.createCollider(RAPIER.ColliderDesc.cuboid((x1-x0)/2,.5,(z1-z0)/2).setTranslation((x0+x1)/2,-.5,(z0+z1)/2)));
+    };
+    if(g){
+      const h=garageHole(g),z0=origin-h.to,z1=origin-h.from;
+      slab(-500,500,-100000,z0);slab(-500,500,z1,100000);
+      slab(-500,h.left,z0,z1);slab(h.right,500,z0,z1);
+    }else slab(-500,500,-100000,100000);
+    this.id=g?.id;this.origin=origin;
+  }
+  contact(chassis:RAPIER.Collider):{touching:boolean;entered:boolean}{
+    let touching=false;
+    this.world.contactPairsWith(chassis,other=>{
+      if(!this.containsBarrier(other))return;
+      this.world.contactPair(chassis,other,m=>{if(m.numSolverContacts()>0)touching=true;});
+    });
+    const entered=touching&&!this.touching;this.touching=touching;return {touching,entered};
+  }
+}

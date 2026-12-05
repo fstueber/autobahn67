@@ -1,5 +1,5 @@
 import type { FacilityBox } from './service-area.ts';
-import { junction } from './road-network.ts';
+import { stationProgress, stationWorldOffset, stationDirection } from './road-network.ts';
 import { roadX } from './guardrails.ts';
 import { roadSlope } from './driving.ts';
 export interface WalkPoint { x:number; progress:number }
@@ -14,7 +14,7 @@ export const PRODUCTS: readonly Product[] = [
   {name:'Coffee',price:3.2,color:0xe2ded0,u:2,v:3},
   {name:'Road atlas',price:8.9,color:0x4a83b6,u:2,v:6},
 ];
-export function kioskPose(id:number) { const progress=junction(id).serviceStart+160; return {x:roadX(progress,66),progress,yaw:-Math.atan(roadSlope(progress))}; }
+export function kioskPose(id:number) { const progress=stationProgress(id,160); return {x:roadX(progress,stationWorldOffset(id,66)),progress,yaw:-Math.atan(roadSlope(progress))+(stationDirection(id)===-1?Math.PI:0)}; }
 export function kioskPoint(id:number,u:number,v:number):WalkPoint {
   const p=kioskPose(id),c=Math.cos(p.yaw),s=Math.sin(p.yaw);
   return {x:p.x+c*u+s*v,progress:p.progress+s*u-c*v};

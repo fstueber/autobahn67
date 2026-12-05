@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { StationTraffic, MAX_STATION_TRAFFIC } from '../src/traffic/station-traffic.ts';
 import { visitDestinations, visitRoute, visitPose } from '../src/traffic/station-visits.ts';
 import { serviceArea } from '../src/core/service-area.ts';
-import { junction, roadSurface } from '../src/core/road-network.ts';
+import { junction, roadSurface, stationStart, stationDirection, stationProgress, stationWorldOffset } from '../src/core/road-network.ts';
 import { roadX } from '../src/core/guardrails.ts';
 import { roadOffset, STEP } from '../src/core/driving.ts';
 import { VEHICLE_LENGTH, VEHICLE_WIDTH, trafficPose } from '../src/traffic/traffic.ts';
@@ -34,13 +34,13 @@ function overlaps(a:Footprint,b:Footprint):boolean {
   const aa=axes(a.yaw),bb=axes(b.yaw),delta=[b.x-a.x,a.progress-b.progress];
   return [...aa,...bb].every(u=>Math.abs(dot(delta,u))<a.width/2*Math.abs(dot(aa[0],u))+a.length/2*Math.abs(dot(aa[1],u))+b.width/2*Math.abs(dot(bb[0],u))+b.length/2*Math.abs(dot(bb[1],u)));
 }
-test('all assigned arrival and departure paths clear buildings, occupied bays and pavement edges on eleven road curves',()=>{
-  for(let id=-5;id<=5;id++) {
-    const a=serviceArea(id),s=junction(id).serviceStart,visits=visitDestinations(a);
+test('all assigned arrival and departure paths clear buildings, occupied bays and pavement edges on eleven road curves in both directions',()=>{
+  for(let id=-5;id<=5.5;id+=.5) {
+    const a=serviceArea(id),s=stationStart(id),visits=visitDestinations(a);
     for(const v of visits) for(const leaving of [false,true]) {
       const obstacles:Footprint[]=[...a.boxes.filter(b=>b.solid&&b.y-b.height/2<(v.vehicle==='truck'?3:1.3)),
         ...visits.filter(o=>o.bay.id!==v.bay.id).map(o=>({...o.bay,width:VEHICLE_WIDTH[o.vehicle],length:VEHICLE_LENGTH[o.vehicle]})),
-        ...a.bays.map(b=>({...b,width:1.9,length:4.65})),{x:roadX(s+112,35),progress:s+112,yaw:0,width:1.9,length:4.65}];
+        ...a.bays.map(b=>({...b,width:1.9,length:4.65})),{x:roadX(stationProgress(id,112),stationWorldOffset(id,35)),progress:stationProgress(id,112),yaw:stationDirection(id)===1?0:Math.PI,width:1.9,length:4.65}];
       const route=visitRoute(s,v,leaving);
       assert.ok(route.every((p,i)=>i===0||p.distance>route[i-1].distance));
       for(const p of route) {

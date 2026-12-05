@@ -152,3 +152,13 @@ export function regulationTexture(limit: number | null): THREE.CanvasTexture {
     else {ctx.fillStyle='#15191d';ctx.font=`bold ${limit>=100?88:112}px sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(limit),128,134);}
   });
 }
+
+/** Direction boards for the finite fictional destination catalog. */
+export function destinationTexture(lines:readonly [string,string],blue:boolean):THREE.CanvasTexture {
+  return canvasTexture(512,256,ctx=>{
+    ctx.fillStyle=blue?'#07549a':'#f4cc46';ctx.fillRect(0,0,512,256);
+    ctx.strokeStyle=blue?'#fff':'#252b30';ctx.lineWidth=7;ctx.strokeRect(8,8,496,240);
+    ctx.fillStyle=ctx.strokeStyle;ctx.textAlign='center';ctx.textBaseline='middle';
+    for(let i=0;i<2;i++){ctx.font=`bold ${i===0?49:42}px sans-serif`;ctx.fillText(lines[i],256,76+i*100,470);}
+  });
+}

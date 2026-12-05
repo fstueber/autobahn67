@@ -1,8 +1,9 @@
+import { westOpening, eastOpening } from '../src/core/interchange.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OPPOSITE_CENTER, ROAD_HALF } from '../src/core/driving.ts';
 import { ruralOpening, ruralRoute } from '../src/core/rural-road.ts';
-import { separatedAt } from '../src/core/road-network.ts';
+import { separatedAt, oppositeSeparatedAt, oppositeOuterRailOffset } from '../src/core/road-network.ts';
 import { CHUNK_LENGTH } from '../src/core/scenery.ts';
 import { GUARDRAIL_OFFSETS, GUARDRAIL_HEIGHT, GUARDRAIL_MAX_COLLIDERS, GUARDRAIL_OVERLAP, ROAD_SAMPLE, guardrailSegment, guardrailSpans, guardrailWindow, roadX } from '../src/core/guardrails.ts';
 
@@ -53,7 +54,7 @@ test('streaming stays bounded in either direction and includes the current segme
   }
 });
 
-test('rural ramp windows remove only the outer motorway rail and retain the collider budget', () => {
+test('rural ramp windows remove only the affected outer motorway rails and retain the collider budget', () => {
   for (const id of [-3, -1, 0, 1, 2]) {
     const r = ruralRoute(id);
     for (const center of [r.exit, r.merge]) {
@@ -62,13 +63,14 @@ test('rural ramp windows remove only the outer motorway rail and retain the coll
         let count = 0, expected = 0;
         for (let i = first; i <= last; i++) {
           const start = i * ROAD_SAMPLE, end = start + ROAD_SAMPLE;
-          const opening = ruralOpening(start) || ruralOpening(end);
+          const opening = ruralOpening(start) || ruralOpening(end) || eastOpening(start) || eastOpening(end);
+          const west = westOpening(start) || westOpening(end);
           const spans = guardrailSpans(i);
           const [median, outer, opposite] = GUARDRAIL_OFFSETS;
           assert.ok(spans.some(s => s.left === median && s.right === median));
-          assert.ok(spans.some(s => s.left === opposite && s.right === opposite));
+          assert.equal(spans.some(s => s.left === oppositeOuterRailOffset(start) && s.right === oppositeOuterRailOffset(end)), !west);
           if (opening) assert.ok(!spans.some(s => s.left === outer && s.right === outer));
-          expected += 3 - Number(opening) + 2 * Number(separatedAt(start) && separatedAt(end));
+          expected += 3 - Number(opening) - Number(west) + 2 * Number(separatedAt(start) && separatedAt(end)) + 2 * Number(oppositeSeparatedAt(start) && oppositeSeparatedAt(end));
           count += spans.length;
         }
         assert.equal(count, expected, `guardrails at ${progress} m`);

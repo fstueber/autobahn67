@@ -1,3 +1,5 @@
+import { tunnelAt, tunnelWetnessFactor } from '../core/tunnel.ts';
+import { GarageTraffic, MAX_GARAGE_TRAFFIC } from './garage-traffic.ts';
 import { motorwayLimit } from '../core/regulations.ts';
 import { VillageTraffic, MAX_VILLAGE_TRAFFIC } from './village-traffic.ts';
 import { VEHICLE_LENGTH, type VehicleKind } from './vehicle-types.ts';
@@ -19,11 +21,15 @@ import type { LaneChange, Follower } from './lane-change.ts';
 export const TRAFFIC_BEHIND = 160;
 export const TRAFFIC_AHEAD = 780;
 export const MAX_TRAFFIC = 48;
-export const MAX_SCENE_TRAFFIC = MAX_TRAFFIC + MAX_STATION_TRAFFIC + MAX_RURAL_TRAFFIC + MAX_VILLAGE_TRAFFIC;
+export const MAX_SCENE_TRAFFIC = MAX_TRAFFIC + 2 * MAX_STATION_TRAFFIC + MAX_RURAL_TRAFFIC + MAX_VILLAGE_TRAFFIC + MAX_GARAGE_TRAFFIC;
 const BUFFER = 80;
 const MAX_PER_LANE = MAX_TRAFFIC / 6;
 const JITTER = 12;
 export type Direction = 1 | -1;
+export function trafficWindow(center:number,direction:Direction=1,buffer=0):{from:number;to:number}{
+  return direction===1?{from:center-TRAFFIC_BEHIND-buffer,to:center+TRAFFIC_AHEAD+buffer}:
+    {from:center-TRAFFIC_AHEAD-buffer,to:center+TRAFFIC_BEHIND+buffer};
+}
 export interface TrafficVehicle {
   readonly id: string;
   readonly kind: VehicleKind;
@@ -48,6 +54,10 @@ export interface TrafficVehicle {
   readonly hazardOn?: boolean;
   /** Exact tangent for station manoeuvres, shared by renderer and colliders. */
   readonly poseYaw?: number;
+  /** Pitch on sloped garage ramps, positive when the nose points uphill. */
+  readonly posePitch?: number;
+  /** Height of a stacked road surface, zero for existing traffic. */
+  readonly groundY?: number;
   /** -1 left, +1 right, in the driver's own direction. */
   readonly indicator?: -1 | 1;
   readonly indicatorOn?: boolean;
@@ -59,7 +69,9 @@ export interface TrafficPlayer {
   /** Signed derivative of progress, positive along the player's normal carriageway. */
   readonly speed: number;
   readonly signal?: Signal;
+  readonly viewDirection?: Direction;
   readonly walker?: { x:number; progress:number };
+  readonly garagePlayer?: {x:number;progress:number;y:number};
 }
 interface Lane {
   direction: Direction;
@@ -81,11 +93,12 @@ const LANES: Lane[] = ([1, -1] as const).flatMap(direction => SPEEDS.map((kmh, l
 const finitePlayer = (player: TrafficPlayer) => Number.isFinite(player.progress) && Number.isFinite(player.offset) && Number.isFinite(player.speed);
 export const laneOffset = (direction: Direction, lane: number) => (direction === 1 ? 0 : OPPOSITE_CENTER) + direction * (1 - lane) * LANE_WIDTH;
 export const occupiesLane = (v: TrafficVehicle, lane: number) => v.lane === lane || v.change?.target === lane;
-/** Predict the adjacent lane from the player's current lane and directional signal.
- * Hazards, reverse and opposite-carriageway traffic do not reserve a lane. */
+/** Predict the adjacent lane in the player's actual motorway direction.
+ * Hazards and backing up do not reserve a lane. */
 export function playerSignalsTowardLane(player: TrafficPlayer, direction: Direction, lane: number): boolean {
-  if (direction !== 1 || player.speed < 0 || (player.signal !== 'left' && player.signal !== 'right')) return false;
-  const current = Math.round(1 - player.offset / LANE_WIDTH);
+  if (direction !== (player.viewDirection??1) || direction*player.speed < 0 || (player.signal !== 'left' && player.signal !== 'right')) return false;
+  const center=direction===1?0:OPPOSITE_CENTER;
+  const current = Math.round(1 - direction*(player.offset-center) / LANE_WIDTH);
   if (current < 0 || current > 2) return false;
   const target = current + (player.signal === 'left' ? 1 : -1);
   return target >= 0 && target <= 2 && lane === target;
@@ -105,14 +118,18 @@ export class Traffic {
   private readonly incidentRandom: () => number;
   private readonly skidRandom: () => number;
   private center = 0;
+  private direction:Direction=1;
+  get viewDirection():Direction{return this.direction;}
   private serial = 0;
   private streams: TrafficVehicle[][] = LANES.map(() => []);
   readonly stations: StationTraffic;
+  readonly oppositeStations: StationTraffic;
   readonly rural = new RuralTraffic();
   readonly village = new VillageTraffic();
+  readonly garage = new GarageTraffic();
   private readonly seed: number;
   private readonly allowLaneChanges: boolean;
-  constructor(seed = 2026, allowLaneChanges = true) { this.allowLaneChanges = allowLaneChanges; this.seed = seed; this.stations = new StationTraffic(seed); this.skidRandom = seededRandom(seed ^ 0x51c0a91); this.incidentRandom = seededRandom(seed ^ 0x9a527f13); this.populate(0); }
+  constructor(seed = 2026, allowLaneChanges = true) { this.allowLaneChanges = allowLaneChanges; this.seed = seed; this.stations = new StationTraffic(seed); this.oppositeStations=new StationTraffic(seed,-1); this.skidRandom = seededRandom(seed ^ 0x51c0a91); this.incidentRandom = seededRandom(seed ^ 0x9a527f13); this.populate(0); }
   get time(): number { return this.ticks * STEP; }
   get activeCount(): number { return this.streams.reduce((n, lane) => n + lane.length, 0); }
 
@@ -133,12 +150,12 @@ export class Traffic {
       emergencyBraking: truck ? 5 : 7,
     };
     return { id: `${index}:${serial}`, kind, direction: lane.direction, lane: lane.lane, progress,
-      offset: lane.offset, speed: Math.min(profile.desiredSpeed * (.84 + rng() * .12), (lane.direction===1 ? motorwayLimit(progress)??Infinity : Infinity)/3.6), color, profile, acceleration: 0, braking: false };
+      offset: lane.offset, speed: Math.min(profile.desiredSpeed * (.84 + rng() * .12), (motorwayLimit(progress,lane.direction)??Infinity)/3.6), color, profile, acceleration: 0, braking: false };
   }
 
   /** Seed around the current road coordinate. Used on initial load or large teleports. */
   private populate(center: number): void {
-    const from = center - TRAFFIC_BEHIND - BUFFER, to = center + TRAFFIC_AHEAD + BUFFER;
+    const {from,to}=trafficWindow(center,this.direction,BUFFER);
     this.streams = LANES.map((lane, index) => {
       const result: TrafficVehicle[] = [];
       const first = Math.ceil((from - lane.phase - JITTER) / lane.spacing);
@@ -154,14 +171,34 @@ export class Traffic {
     this.center = center;
   }
 
+  /** Change the asymmetric viewing window without replacing nearby traffic.
+   * Seed only the newly exposed distant region; retain all overlapping IDs. */
+  private reorient(center:number,direction:Direction):void {
+    const old=trafficWindow(this.center,this.direction,BUFFER),next=trafficWindow(center,direction,BUFFER);
+    this.direction=direction;
+    const retained=this.activeVehicles().filter(v=>v.progress>=next.from&&v.progress<=next.to);
+    for(let i=0;i<LANES.length;i++){
+      const lane=LANES[i],first=Math.ceil((next.from-lane.phase-JITTER)/lane.spacing),last=Math.floor((next.to-lane.phase+JITTER)/lane.spacing);
+      for(let slot=first;slot<=last&&retained.length<MAX_TRAFFIC-this.rural.transferCount;slot++){
+        const rng=seededRandom(this.seed^Math.imul(slot,0x7f4a7c15)^Math.imul(i+1,0x85ebca6b));
+        const p=lane.phase+slot*lane.spacing+(rng()*2-1)*JITTER;
+        if(p<next.from||p>next.to||p>=old.from&&p<=old.to||Math.abs(p-center)<TRAFFIC_BEHIND)continue;
+        const occupants=retained.filter(v=>v.direction===lane.direction&&occupiesLane(v,lane.lane));
+        if(occupants.length<MAX_PER_LANE&&occupants.every(v=>Math.abs(v.progress-p)>=lane.spacing*.7))retained.push(this.makeVehicle(i,p,slot));
+      }
+    }
+    this.streams=LANES.map(l=>retained.filter(v=>v.direction===l.direction&&v.lane===l.lane));
+  }
+
   /** Return a stable snapshot of all active vehicles, including streaming margins. */
   activeVehicles(): TrafficVehicle[] { return this.streams.flat(); }
 
   /** Shared scene and collision fleet, with a separate station budget. */
-  allVehicles(): TrafficVehicle[] { return [...this.activeVehicles(), ...this.stations.vehicles, ...this.rural.vehicles, ...this.village.vehicles]; }
+  allVehicles(): TrafficVehicle[] { return [...this.activeVehicles(), ...this.stations.vehicles,...this.oppositeStations.vehicles, ...this.rural.vehicles, ...this.village.vehicles, ...this.garage.vehicles]; }
   sampleScene(progress: number): TrafficVehicle[] {
     if (!Number.isFinite(progress)) return [];
-    return [...this.sample(progress), ...[...this.stations.vehicles,...this.rural.vehicles,...this.village.vehicles].filter(v=>v.progress>=progress-TRAFFIC_BEHIND && v.progress<=progress+TRAFFIC_AHEAD)];
+    const {from,to}=trafficWindow(progress,this.direction);
+    return [...this.sample(progress), ...[...this.stations.vehicles,...this.oppositeStations.vehicles,...this.rural.vehicles,...this.village.vehicles,...this.garage.vehicles].filter(v=>v.progress>=from && v.progress<=to)];
   }
 
   /** Request a breakdown for an existing motorway vehicle. Also used by the
@@ -203,9 +240,10 @@ export class Traffic {
 
   /** Kinematic traffic reacts to a physical player contact without simulating a second rigid body. */
   reportContact(id: string): void {
-    this.stations.reportContact(id);
+    this.stations.reportContact(id); this.oppositeStations.reportContact(id);
     this.rural.reportContact(id);
     this.village.reportContact(id);
+    this.garage.reportContact(id);
     this.streams = this.streams.map(lane => lane.map(v => v.id === id
       ? { ...v, speed: v.speed * .8, braking: true, contactYield: 1.5, cooldown: Math.max(v.cooldown ?? 0, 3) } : v));
   }
@@ -223,7 +261,7 @@ export class Traffic {
     let ahead: Leader | undefined, behind: Follower | undefined, rearGap = Infinity, rearSpeed = 0;
     let rearCar: TrafficVehicle | undefined;
     const d = car.direction;
-    for (const other of [...cars, ...this.stations.merging, ...this.rural.merging]) {
+    for (const other of [...cars, ...this.stations.merging,...this.oppositeStations.merging, ...this.rural.merging]) {
       if (other.id === car.id || other.direction !== d || !occupiesLane(other, lane)) continue;
       const separation = d * (other.progress - car.progress), gap = Math.abs(separation) - halfLength(car) - halfLength(other);
       if (separation >= 0) { if (!ahead || gap < ahead.gap) ahead = { gap, speed: other.speed }; }
@@ -253,9 +291,11 @@ export class Traffic {
     this.weatherRisk = Number.isFinite(weatherRisk) ? Math.max(0, Math.min(1, weatherRisk)) : 0;
     if (player && !finitePlayer(player)) return;
     const center = player?.progress ?? this.center;
-    if (Math.abs(center - this.center) > TRAFFIC_BEHIND + BUFFER) this.populate(center);
+    const direction=player?.viewDirection===-1?-1:player?.viewDirection===1?1:this.direction;
+    if (Math.abs(center - this.center) > TRAFFIC_BEHIND + BUFFER) {this.direction=direction;this.populate(center);}
+    else if(direction!==this.direction)this.reorient(center,direction);
     this.center = center;
-    const from = center - TRAFFIC_BEHIND - BUFFER, to = center + TRAFFIC_AHEAD + BUFFER;
+    const {from,to}=trafficWindow(center,this.direction,BUFFER);
     this.ticks++;
     if (player && Math.abs(player.offset) <= LANE_WIDTH * 1.5 && player.speed >= 0 && this.ticks % 60 === 0 && this.ticks >= this.nextBreakdownTick
         && !this.activeVehicles().some(v => v.breakdown || v.skid)) {
@@ -267,18 +307,22 @@ export class Traffic {
       }
     }
     let cars = this.activeVehicles();
-    this.village.step(player,this.rural.vehicles,this.time,this.weatherRisk);
+    this.garage.step(player?.garagePlayer,STEP,[...this.rural.vehicles,...this.village.vehicles,...cars]);
+    this.village.step(player,this.rural.vehicles,this.time,this.weatherRisk,this.garage.blocksVillageAccess);
     const rural = this.rural.step(player,cars,this.time,this.weatherRisk,center,this.village.blockedRoute);
     cars = cars.filter(v=>!rural.taken.has(v.id));cars.push(...rural.merged);
-    if (player) cars.push(...this.stations.step(player, cars, cars.length + this.rural.transferCount < MAX_TRAFFIC, this.weatherRisk));
-    const merging = [...this.stations.merging,...this.rural.merging];
+    if (player) {
+      cars.push(...this.stations.step(player,cars,cars.length+this.rural.transferCount<MAX_TRAFFIC&&!this.oppositeStations.merging.length,this.weatherRisk));
+      cars.push(...this.oppositeStations.step(player,cars,cars.length+this.rural.transferCount<MAX_TRAFFIC&&!this.stations.merging.length,this.weatherRisk));
+    }
+    const merging = [...this.stations.merging,...this.oppositeStations.merging,...this.rural.merging];
     // One incident at a time, ahead of the player, never while changing lanes.
     // Separate seeded stream keeps dry traffic and existing driver RNG unchanged.
     if (player && weather && this.ticks % 60 === 0 && this.ticks >= this.nextSkidTick && !cars.some(v => v.skid || v.breakdown)) {
       const chance = skidChance(weather.intensity, weather.wetness);
       if (chance > 0 && this.skidRandom() < chance) {
         const candidates = cars.map((v, i) => ({ v, i })).filter(({v}) => v.direction === 1 && v.kind !== 'truck'
-          && !v.change && !v.skid && !(v.contactYield ?? 0) && v.speed >= SKID_MIN_SPEED
+          && !tunnelAt(v.progress) && !tunnelAt(v.progress+v.speed*4) && !v.change && !v.skid && !(v.contactYield ?? 0) && v.speed >= SKID_MIN_SPEED
           && v.progress - player.progress >= 30 && v.progress - player.progress <= 150);
         if (candidates.length) {
           const {v, i} = candidates[Math.floor(this.skidRandom() * candidates.length)];
@@ -312,8 +356,8 @@ export class Traffic {
       for (const car of previous) {
         const lanes = car.change ? [car.lane, car.change.target] : [car.lane];
         // The most restrictive lane controls longitudinal acceleration throughout the change.
-        const limit = d===1 ? Math.min(motorwayLimit(car.progress)??Infinity,motorwayLimit(car.progress+Math.max(60,car.speed*4))??Infinity) : Infinity;
-        const profile = weatherDriver({...car.profile,desiredSpeed:Math.min(car.profile.desiredSpeed,limit/3.6)}, this.weatherRisk);
+        const limit = Math.min(motorwayLimit(car.progress,d)??Infinity,motorwayLimit(car.progress+d*Math.max(60,car.speed*4),d)??Infinity);
+        const profile = weatherDriver({...car.profile,desiredSpeed:Math.min(car.profile.desiredSpeed,limit/3.6)}, this.weatherRisk*tunnelWetnessFactor(car.progress,car.offset));
         let acceleration = profile.acceleration;
         for (const lane of lanes) {
           let leader: Leader | undefined;
@@ -395,16 +439,17 @@ export class Traffic {
   /** Snapshot of visible vehicles. Sampling a remote coordinate never spawns cars. */
   sample(playerProgress: number): TrafficVehicle[] {
     if (!Number.isFinite(playerProgress)) return [];
-    const from = playerProgress - TRAFFIC_BEHIND, to = playerProgress + TRAFFIC_AHEAD;
+    const {from,to}=trafficWindow(playerProgress,this.direction);
     return this.streams.flatMap(lane => lane.filter(v => v.progress >= from && v.progress <= to));
   }
 }
 
 /** Match the road strip's offset convention and the player's floating origin. */
-export function trafficPose(vehicle: TrafficVehicle, origin: number): { x: number; z: number; yaw: number } {
+export function trafficPose(vehicle: TrafficVehicle, origin: number): { x: number; y: number; z: number; yaw: number } {
   const slope = roadSlope(vehicle.progress);
   return {
     x: roadCenter(vehicle.progress) + vehicle.offset * Math.hypot(1, slope),
+    y: vehicle.groundY ?? 0,
     z: origin - vehicle.progress,
     yaw: vehicle.poseYaw ?? (-Math.atan(slope + (vehicle.skid ? 0 : (vehicle.lateralSpeed ?? 0)) / (vehicle.direction * Math.max(vehicle.speed, 8))) + (vehicle.direction === -1 ? Math.PI : 0) + (vehicle.skid ? skidMotion(vehicle.skid).yaw : 0)),
   };

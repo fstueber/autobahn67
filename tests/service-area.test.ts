@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { serviceArea, serviceAreaIds, fuelBayAt, STATION_MAX_SOLIDS } from '../src/core/service-area.ts';
 import { roadOffset } from '../src/core/driving.ts';
 import { guardrailSpans, ROAD_SAMPLE, roadX } from '../src/core/guardrails.ts';
-import { junction, servicePavedRight, serviceSection, roadSurface, isForecourt, outsideRecoveryBounds, FORECOURT_RIGHT, FORECOURT_START, FORECOURT_END } from '../src/core/road-network.ts';
+import { junction, servicePavedRight, serviceSection, roadSurface, isForecourt, outsideRecoveryBounds, oppositeOuterRailOffset, FORECOURT_RIGHT, FORECOURT_START, FORECOURT_END } from '../src/core/road-network.ts';
 
 const j = junction(0), s = j.serviceStart;
 test('forecourt widens continuously, and its entrance and exit are paved', () => {
@@ -32,10 +32,11 @@ test('recovery allows legitimate forecourt driving but still detects extreme exc
   assert.equal(outsideRecoveryBounds(s + 160, 70), false);
   assert.equal(outsideRecoveryBounds(s + 160, 82), true);
   assert.equal(outsideRecoveryBounds(0, 50), true);
-  assert.equal(outsideRecoveryBounds(s + 160, -46), true);
+  assert.equal(outsideRecoveryBounds(s + 160, -46), false);
+  assert.equal(outsideRecoveryBounds(s + 160, oppositeOuterRailOffset(s+160)-6), true);
 });
 test('station geometry is deterministic and all solid footprints are inside the pavement', () => {
-  for (let id = -20; id <= 20; id++) {
+  for (let id = -20; id <= 20; id+=.5) {
     const area = serviceArea(id);
     assert.deepEqual(area, serviceArea(id));
     assert.equal(new Set(area.boxes.map(b => b.id)).size, area.boxes.length);
@@ -65,11 +66,11 @@ test('six stable fuel bays accept cars at the centre but not the islands or thro
 test('station lookup and half-open object ownership remain bounded across streaming chunks', () => {
   for (const id of [-100,0,100]) {
     const p = junction(id).serviceStart;
-    assert.deepEqual(serviceAreaIds(p,p+320), [id]);
+    assert.deepEqual(serviceAreaIds(p,p+320), [id,id+.5]);
     assert.deepEqual(serviceAreaIds(p-100,p), []);
     assert.deepEqual(serviceAreaIds(p+320,p+420), []);
-    const area = serviceArea(id), first = Math.floor(p/160)*160;
+    const boxes = [...serviceArea(id).boxes,...serviceArea(id+.5).boxes], first = Math.floor(p/160)*160;
     const sampled = [first,first+160,first+320].flatMap(start => serviceAreaIds(start,start+160).flatMap(i => serviceArea(i).boxes.filter(b => b.progress >= start && b.progress < start+160)));
-    assert.deepEqual(sampled.map(b=>b.id).sort(), area.boxes.map(b=>b.id).sort());
+    assert.deepEqual(sampled.map(b=>b.id).sort(), boxes.map(b=>b.id).sort());
   }
 });

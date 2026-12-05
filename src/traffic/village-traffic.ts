@@ -45,13 +45,13 @@ export class VillageTraffic {
   get blockedRoute():number|undefined{return this.crossing?.admitted&&Math.abs(this.crossing.lateral)<ROAD_CLEARANCE?this.route?.id:undefined;}
   clearNear(p:number){if(this.route&&Math.abs(p-this.route.village)<220){this.crossing=undefined;this.cooldown=2;}}
   reportContact(id:string){if(this.crossing?.car.id===id)this.crossing.hold=1.5;}
-  step(player:TrafficPlayer|undefined,vehicles:readonly TrafficVehicle[],time:number,risk:number):void {
+  step(player:TrafficPlayer|undefined,vehicles:readonly TrafficVehicle[],time:number,risk:number,garageAccess?:number):void {
     const r=player&&ruralAt(player.progress);
     const active=r&&Math.abs(player.progress-r.village)<360&&Math.abs(player.offset-ruralCenter(player.progress,r))<40?r:undefined;
     if(active?.id!==this.route?.id){this.route=active;this.crossing=undefined;this.parked=active?villageParkedCars(active):[];this.walkers=[];this.cooldown=0;}
     if(!active||!player)return;
     this.cooldown=Math.max(0,this.cooldown-STEP);
-    if(!this.crossing&&this.cooldown===0){
+    if(!this.crossing&&this.cooldown===0&&garageAccess!==active.id){
       const side:1|-1=this.serial%2===0?1:-1,p=active.village-side*1.8;
       const lateral=-side*END,offset=ruralCenter(p,active)+lateral;
       if(Math.abs(player.progress-p)>8||Math.abs(player.offset-offset)>7){

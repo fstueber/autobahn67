@@ -1,7 +1,11 @@
+import { OPPOSITE_CENTER } from '../core/driving.ts';
+import { roadX } from '../core/guardrails.ts';
+import { tunnelAtWorld, tunnelsNear, tunnelWetnessFactor, TUNNEL_CLEARANCE, TUNNEL_LAMP_SPACING } from '../core/tunnel.ts';
+import { garageAt, garageLocal, garagePoint, GARAGE_ENTRY } from '../core/garage.ts';
 import { PedestrianModels } from './pedestrians.ts';
 import { kioskPoint, type WalkPose } from '../core/kiosk.ts';
 import { roadOffset } from '../core/driving.ts';
-import { junctionAt } from '../core/road-network.ts';
+import { junctionAt, stationProgress } from '../core/road-network.ts';
 import { rainSheltered, rainSheltersNear } from '../core/rain-shelter.ts';
 import { cycleWeatherProfile, mixColor, type SolarState } from '../core/day-night.ts';
 import { WetRoadEffects } from './wet-road.ts';
@@ -27,6 +31,8 @@ export class DrivingScene {
   private readonly highway: Highway;
   private readonly trafficModels: TrafficModels;
   private readonly people: PedestrianModels;
+  private readonly garageLights = Array.from({length:4},()=>new THREE.PointLight(0xe4f6ff,95,16,2));
+  private readonly tunnelLights = Array.from({length:6},()=>new THREE.PointLight(0xffeed3,180,26,2));
   private readonly shopLight = new THREE.PointLight(0xffe8bf, 90, 20, 1.6);
   walking: WalkPose | undefined;
   trafficCount = 0;
@@ -66,6 +72,8 @@ export class DrivingScene {
     this.highway = new Highway(this.scene);
     this.trafficModels = new TrafficModels(this.scene);
     this.people = new PedestrianModels(this.scene); this.shopLight.visible=false; this.scene.add(this.shopLight);
+    for(const light of this.garageLights){light.visible=false;this.scene.add(light);}
+    for(const light of this.tunnelLights){light.visible=false;this.scene.add(light);}
     this.mirrors = new DrivingMirrors(host, this.renderer);
     this.rain = new DrivingRain(this.scene);
     this.wetRoad = new WetRoadEffects(this.scene);
@@ -96,6 +104,32 @@ export class DrivingScene {
     this.sky.position.copy(this.camera.position);
     const eyeProgress = car.worldOrigin - this.camera.position.z;
     const roofs = rainSheltersNear(eyeProgress);
+    const garage=garageAt(car.progress,p.x,p.y);
+    const local=garage&&garageLocal(garage.garage,p.x,car.progress);
+    const indoors=!!garage&&!!local&&local.u>=GARAGE_ENTRY&&p.y<0;
+    const bore=tunnelAtWorld(eyeProgress,this.camera.position.x,this.camera.position.y);
+    const shade=bore?1-tunnelWetnessFactor(eyeProgress,roadOffset(this.camera.position.x,eyeProgress),this.camera.position.y):0;
+    this.sun.intensity=indoors?0:this.weather.sunlight*(1-shade);
+    this.hemisphere.intensity=indoors?.55:this.weather.hemisphere*(1-shade)+.55*shade;
+    const fog=this.scene.fog as THREE.Fog;
+    fog.near=this.weather.fogNear*(1-shade)+180*shade;
+    fog.far=this.weather.fogFar*(1-shade)+780*shade;
+    const tunnel=tunnelsNear(eyeProgress-48,eyeProgress+48)[0];
+    const nearest=tunnel?Math.round((eyeProgress-tunnel.start-TUNNEL_LAMP_SPACING/2)/TUNNEL_LAMP_SPACING):0;
+    for(const [i,light] of this.tunnelLights.entries()){
+      const p=tunnel?tunnel.start+(nearest+Math.floor(i/2)-1+.5)*TUNNEL_LAMP_SPACING:0;
+      light.visible=!!tunnel&&!indoors&&p>=tunnel.start&&p<tunnel.end;
+      if(light.visible)light.position.set(roadX(p,i%2===0?0:OPPOSITE_CENTER),TUNNEL_CLEARANCE-.25,car.worldOrigin-p);
+    }
+    for(const [i,light] of this.garageLights.entries()){
+      light.visible=indoors;
+      if(garage&&local&&indoors){
+        const u=Math.max(32,Math.min(78,Math.round(local.u/8)*8+(i<2?-4:4)));
+        const v=garage.ramp?local.v+(i%2===0?-2:2):i%2===0?-6.5:6.5;
+        const lamp=garagePoint(garage.garage,u,v,garage.floor+3.1);
+        light.position.set(lamp.x,lamp.y,car.worldOrigin-lamp.progress);
+      }
+    }
     this.sheltered = rainSheltered(roofs, { x: this.camera.position.x, y: this.camera.position.y, progress: eyeProgress });
     if (this.beam !== 'off') {
       for (let i = 0; i < this.headlamps.length; i++) {
@@ -104,20 +138,21 @@ export class DrivingScene {
         lamp.target.position.copy(this.position).add(this.lampOffset.set(i === 0 ? -.65 : .65, this.beam === 'high' ? -.3 : -.9, this.beam === 'high' ? -75 : -28).applyQuaternion(this.rotation));
       }
     }
-    this.highway.update(car.progress, car.worldOrigin, this.traffic.time);
+    this.highway.update(car.progress, car.worldOrigin, this.traffic.time,this.traffic.viewDirection);
     const vehicles = this.traffic.sampleScene(car.progress);
     this.trafficCount = vehicles.length;
     const parked:TrafficVehicle = {id:'player-parked',kind:'sedan',direction:1,lane:0,progress:car.progress,offset:roadOffset(p.x,car.progress),poseYaw:this.yaw.y,speed:0,color:0x567e9b,profile:{desiredSpeed:1,acceleration:1,comfortableBraking:2,headway:2,minimumGap:2,emergencyBraking:6},acceleration:0,braking:false};
     this.trafficModels.update(this.walking?[parked,...vehicles]:vehicles, car.worldOrigin);
-    this.people.update([...this.traffic.stations.pedestrians,...this.traffic.village.pedestrians],car.worldOrigin);
-    const junction=junctionAt(eyeProgress);this.shopLight.visible=!!junction && Math.abs(eyeProgress-junction.serviceStart-160)<45;
-    if(junction&&this.shopLight.visible){const shop=kioskPoint(junction.id,0,0);this.shopLight.position.set(shop.x,3.8,car.worldOrigin-shop.progress);}
-    this.wetRoad.update(vehicles, car.progress, car.worldOrigin, dt, this.performance.scale, this.weather.night, this.weather.wetness > 0, this.darkness, this.weather.wetness);
+    this.people.update([...this.traffic.stations.pedestrians,...this.traffic.oppositeStations.pedestrians,...this.traffic.village.pedestrians],car.worldOrigin);
+    const junction=junctionAt(eyeProgress), shopId=junction===undefined?undefined:junction.id+(roadOffset(this.camera.position.x,eyeProgress)<OPPOSITE_CENTER/2?.5:0);
+    this.shopLight.visible=shopId!==undefined && Math.abs(eyeProgress-stationProgress(shopId,160))<45;
+    if(shopId!==undefined&&this.shopLight.visible){const shop=kioskPoint(shopId,0,0);this.shopLight.position.set(shop.x,3.8,car.worldOrigin-shop.progress);}
+    this.wetRoad.update(vehicles, car.progress, car.worldOrigin, dt, this.performance.scale, this.weather.night, !indoors && this.weather.wetness > 0, this.darkness, this.weather.wetness);
     if (refreshMirrors) this.mirrors.invalidate();
     this.rain.mesh.visible = false; // Camera-relative rain is only in the forward view.
     if(!this.walking) this.mirrors.update(this.scene, this.position, this.yaw.y, this.performance.scale, performance.now() / 1000);
-    this.rain.mesh.visible = this.weather.rain;
-    if (this.weather.rain) this.rain.update(this.camera, dt, this.performance.scale, this.weather.night, this.walking?0:car.telemetry.speed, this.darkness, this.weather.intensity, car.worldOrigin, roofs);
+    this.rain.mesh.visible = this.weather.rain && !indoors;
+    if (this.weather.rain && !indoors) this.rain.update(this.camera, dt, this.performance.scale, this.weather.night, this.walking?0:car.telemetry.speed, this.darkness, this.weather.intensity, car.worldOrigin, roofs);
     this.renderer.render(this.scene, this.camera);
     if(!this.walking) this.mirrors.composite();
   }

@@ -26,8 +26,12 @@ export class TrafficColliders {
     for (const v of nearby) {
       const pose = trafficPose(v, origin);
       const height = v.kind === 'truck' || v.kind === 'tractor' ? 1.4 : .56;
-      const position = { x: pose.x, y: height + .17, z: pose.z };
-      const rotation = { x: 0, y: Math.sin(pose.yaw / 2), z: 0, w: Math.cos(pose.yaw / 2) };
+      const pitch=v.posePitch??0, lift=height+.17;
+      const sy=Math.sin(pose.yaw/2),cy=Math.cos(pose.yaw/2),sp=Math.sin(pitch/2),cp=Math.cos(pitch/2);
+      // Same yaw * local pitch orientation as the rendered car. Rotate the
+      // vertical collider offset so the chassis follows the sloped ramp.
+      const position = { x: pose.x + lift*Math.sin(pitch)*Math.sin(pose.yaw), y: pose.y + lift*Math.cos(pitch), z: pose.z + lift*Math.sin(pitch)*Math.cos(pose.yaw) };
+      const rotation = { x: cy*sp, y: sy*cp, z: -sy*sp, w: cy*cp };
       let proxy = this.proxies.get(v.id);
       if (!proxy) {
         const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(position.x, position.y, position.z).setRotation(rotation));

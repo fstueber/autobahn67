@@ -1,19 +1,28 @@
+import { addTunnelModels } from '../rendering/tunnel-models.ts';
+import { tunnelAt, tunnelsNear, TUNNEL_LEFT, TUNNEL_RIGHT, TUNNEL_ROOF, TUNNEL_WALL } from '../core/tunnel.ts';
+import { garageHole, garagesNear, garageSceneryClear } from '../core/garage.ts';
+import { addGarageModels } from '../rendering/garage-models.ts';
+import { roadOffset } from '../core/driving.ts';
+import { bridgeMesh, bridgeSupports, interchange, interchanges, westBand, westOpening, eastEntryBand, eastOpening, EAST_ENTRY_START, bridgeJunction, interchangeSceneryClear } from '../core/interchange.ts';
+import { destinationSigns, interchangeSigns } from '../core/navigation.ts';
 import { regulationSigns, speedCameras, type Limit } from '../core/regulations.ts';
-import { ruralAt, ruralRoutes, ruralBands, ruralCenter, ruralHalf, ruralOpening, ruralPassingAllowed, ruralBoxes, ruralSignalPhase, villageSideSignalPhase, villageSideStreet, villageParking, villagePavement, VILLAGE_SIDE_REACH, VILLAGE_PAVEMENT_INNER, VILLAGE_PAVEMENT_OUTER, ROUND_OUTER, RURAL_RAMP } from '../core/rural-road.ts';
+import { ruralAt, scenicBand, scenicCenter, scenicSeparated, scenicRoute, ruralRoutes, ruralBands, ruralCenter, ruralHalf, ruralOpening, ruralPassingAllowed, ruralBoxes, ruralSignalPhase, villageSideSignalPhase, villageSideStreet, villageParking, villagePavement, VILLAGE_SIDE_REACH, VILLAGE_PAVEMENT_INNER, VILLAGE_PAVEMENT_OUTER, ROUND_OUTER, RURAL_RAMP } from '../core/rural-road.ts';
 import { mixColor } from '../core/day-night.ts';
 import type { WeatherProfile } from '../core/weather.ts';
 import { addServiceModels } from '../rendering/service-models.ts';
 import * as THREE from 'three';
 import { LANE_WIDTH, OPPOSITE_CENTER, ROAD_HALF, roadCenter, roadSlope } from '../core/driving.ts';
 
-import { CHUNK_LENGTH as LENGTH, DELINEATOR_SPACING, gridPositions, roadsideSign, seededRandom } from '../core/scenery.ts';
+import { CHUNK_LENGTH as LENGTH, DELINEATOR_SPACING, gridPositions, roadsideSign, seededRandom, roadChunkWindow } from '../core/scenery.ts';
 import { guardrailSpans, GUARDRAIL_BOTTOM, GUARDRAIL_TOP, ROAD_SAMPLE as SAMPLE, roadX } from '../core/guardrails.ts';
-import { networkSigns, outerRailOffset, serviceSection, servicePavedRight, separatedAt } from '../core/road-network.ts';
+import { networkSigns, outerRailOffset, serviceSection, servicePavedRight, separatedAt, oppositeServiceSection, oppositeServicePavedLeft, oppositeSeparatedAt, oppositeOuterRailOffset, oppositeNetworkSigns } from '../core/road-network.ts';
 import type { SignKind } from '../core/scenery.ts';
-import { signTexture, surfaceTexture, villageLabel, regulationTexture } from '../rendering/environment.ts';
+import { signTexture, surfaceTexture, villageLabel, regulationTexture, destinationTexture } from '../rendering/environment.ts';
 const grass = new THREE.MeshLambertMaterial({ color: 0xffffff });
 const verge = new THREE.MeshLambertMaterial({ color: 0x7c8b68 });
 const asphalt = new THREE.MeshPhongMaterial({ color: 0xb4b4b4, specular: 0x000000, shininess: 18 });
+const dryAsphalt = new THREE.MeshPhongMaterial({ color:0xb4b4b4,specular:0x000000,shininess:18 });
+const dryShoulder = new THREE.MeshPhongMaterial({ color:0xd1d1d1,specular:0x000000,shininess:18 });
 const shoulder = new THREE.MeshPhongMaterial({ color: 0xd1d1d1, specular: 0x000000, shininess: 18 });
 const white = new THREE.MeshBasicMaterial({ color: 0xe9ece6, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
 const rail = new THREE.MeshLambertMaterial({ color: 0xb0b9bb, side: THREE.DoubleSide });
@@ -25,6 +34,8 @@ const postGeometry = new THREE.BoxGeometry(0.13, 0.85, 0.13);
 const postMaterial = new THREE.MeshLambertMaterial({ color: 0x7e8c90 });
 const hillGeometry = new THREE.SphereGeometry(1, 12, 7);
 const hillMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff });
+const bridgeConcrete = new THREE.MeshLambertMaterial({color:0x9ca5a7});
+const bridgeDeckMaterial = new THREE.MeshPhongMaterial({color:0x65696b,specular:0x101010,shininess:8});
 const fieldMaterial = new THREE.MeshLambertMaterial({color:0xa5a15e});
 const pavementMaterial = new THREE.MeshLambertMaterial({color:0xb9b7ad});
 const villageBox = new THREE.BoxGeometry(1,1,1);
@@ -90,6 +101,7 @@ function instance(mesh: THREE.InstancedMesh, index: number, x: number, y: number
 /** Streams a bounded set of road chunks; neighbouring chunks share identical boundary samples. */
 export class Highway {
   private readonly chunks = new Map<number, THREE.Group>();
+  private readonly destinationMaterials = new Map<string,THREE.MeshBasicMaterial>();
   private readonly regulationMaterials = new Map<Limit|null,THREE.MeshBasicMaterial>();
   private readonly signs: Record<SignKind, THREE.MeshBasicMaterial>;
   private readonly scene: THREE.Scene;
@@ -98,7 +110,7 @@ export class Highway {
     this.scene = scene;
     this.villageLabels={bakery:new THREE.MeshBasicMaterial({map:villageLabel('bakery')}),bus:new THREE.MeshBasicMaterial({map:villageLabel('bus'),transparent:true}),yield:new THREE.MeshBasicMaterial({map:villageLabel('yield'),transparent:true})};
     grass.map = surfaceTexture('grass');
-    asphalt.map = shoulder.map = surfaceTexture('asphalt');
+    asphalt.map = shoulder.map = dryAsphalt.map = dryShoulder.map = surfaceTexture('asphalt');
     this.signs = {
       direction: new THREE.MeshBasicMaterial({ map: signTexture('direction') }),
       motorway: new THREE.MeshBasicMaterial({ map: signTexture('motorway') }),
@@ -116,24 +128,24 @@ export class Highway {
     };
   }
   setWeather(profile: WeatherProfile, light = Number(!profile.night)): void {
-    asphalt.color.setHex(profile.roadColor); shoulder.color.setHex(profile.shoulderColor);
+    asphalt.color.setHex(profile.roadColor); bridgeDeckMaterial.color.setHex(profile.roadColor); shoulder.color.setHex(profile.shoulderColor);
     const specular = mixColor(0x000000, 0x565c65, profile.wetness);
-    asphalt.specular.setHex(specular); shoulder.specular.setHex(specular);
+    asphalt.specular.setHex(specular); bridgeDeckMaterial.specular.setHex(specular); shoulder.specular.setHex(specular);
     asphalt.shininess = shoulder.shininess = 18 + 30 * profile.wetness;
     white.color.setHex(profile.markingColor);
-    for (const sign of [...Object.values(this.signs), ...this.regulationMaterials.values()]) sign.color.setHex(mixColor(0xa4a9b4, 0xffffff, light));
+    for (const sign of [...Object.values(this.signs), ...this.regulationMaterials.values(), ...this.destinationMaterials.values()]) sign.color.setHex(mixColor(0xa4a9b4, 0xffffff, light));
   }
-  update(progress: number, origin: number, time = 0): void {
-    const current = Math.floor(progress / LENGTH);
+  update(progress: number, origin: number, time = 0,direction:1|-1=1): void {
+    const {first,last}=roadChunkWindow(progress,direction);
     for (const [index, group] of this.chunks) {
-      if (index < current - 2 || index > current + 5) {
+      if (index < first || index > last) {
         this.scene.remove(group);
         // Strip geometries are owned by this chunk. Instanced meshes share geometry and materials.
         group.traverse(obj => { if (obj instanceof THREE.InstancedMesh) obj.dispose(); else if (obj instanceof THREE.Mesh && obj.userData.ownsGeometry) obj.geometry.dispose(); });
         this.chunks.delete(index);
       }
     }
-    for (let index = current - 2; index <= current + 5; index++) {
+    for (let index = first; index <= last; index++) {
       let group = this.chunks.get(index);
       if (!group) { group = this.create(index); this.chunks.set(index, group); this.scene.add(group); }
       group.position.z = origin - index * LENGTH;
@@ -151,11 +163,36 @@ export class Highway {
     const strip = (mat: THREE.Material, l: number, r: number, y: number) => {
       const s = new Strip(start); s.add(start, end, l, r, y); group.add(s.mesh(mat));
     };
-    strip(grass, -230, 320, -0.025);
+    // Cut the visible terrain at each real excavation, matching the ground collider.
+    const garages=garagesNear(start,end),holes=garages.map(garageHole).filter(h=>h.from<end&&h.to>start);
+    const cuts=[start,end,...holes.flatMap(h=>[Math.max(start,h.from),Math.min(end,h.to)])].sort((a,b)=>a-b);
+    const terrain=new Strip(start);
+    for(let i=1;i<cuts.length;i++){
+      const a=cuts[i-1],b=cuts[i];if(b<=a)continue;
+      const h=holes.find(h=>(a+b)/2>h.from&&(a+b)/2<h.to);
+      if(!h)terrain.add(a,b,-230,430,-.025);
+      else {
+        terrain.add(a,b,-230,roadOffset(h.left,a),-.025,-.025,-230,roadOffset(h.left,b));
+        terrain.add(a,b,roadOffset(h.right,a),430,-.025,-.025,roadOffset(h.right,b),430);
+      }
+    }
+    group.add(terrain.mesh(grass));
+    for(const g of garages)if(g.progress>=start&&g.progress<end)addGarageModels(group,g,start);
     strip(verge, -44, 15, 0.001);
+    const tunnel=tunnelAt(start);
+    addTunnelModels(group,start,end);
+    if(tunnel){
+      // A low landscaped embankment covers the cut-and-cover shell. The
+      // motorway runs continuously at ground level through both open portals.
+      strip(grass,TUNNEL_LEFT-TUNNEL_WALL,TUNNEL_RIGHT+TUNNEL_WALL,TUNNEL_ROOF+.02);
+      const banks=new Strip(start);
+      banks.add(start,end,TUNNEL_LEFT-12,TUNNEL_LEFT-TUNNEL_WALL,-.02,TUNNEL_ROOF+.02);
+      banks.add(start,end,TUNNEL_RIGHT+TUNNEL_WALL,TUNNEL_RIGHT+12,TUNNEL_ROOF+.02,-.02);
+      group.add(banks.mesh(grass));
+    }
     for (const center of [0, otherCenter]) {
-      strip(shoulder, center - ROAD_HALF - 1, center + ROAD_HALF + 3, 0.015);
-      strip(asphalt, center - ROAD_HALF, center + ROAD_HALF, 0.025);
+      strip(tunnel?dryShoulder:shoulder, center - ROAD_HALF - 1, center + ROAD_HALF + 3, 0.015);
+      strip(tunnel?dryAsphalt:asphalt, center - ROAD_HALF, center + ROAD_HALF, 0.025);
     }
     const branch = new Strip(start);
     const markings = new Strip(start);
@@ -174,7 +211,58 @@ export class Highway {
         markings.add(s, s + SAMPLE, a.left, a.left + .15, .035, .035, b.left, b.left + .15);
       }
     }
+    for(let s=start;s<end;s+=SAMPLE){
+      const a=oppositeServiceSection(s),b=oppositeServiceSection(s+SAMPLE);if(!a||!b)continue;
+      const l=oppositeServicePavedLeft(s)!,r=oppositeServicePavedLeft(s+SAMPLE)!;
+      hasBranch=true;branch.add(s,s+SAMPLE,l,a.right,.027,.027,r,b.right);
+      markings.add(s,s+SAMPLE,l,l+.15,.035,.035,r,r+.15);
+      if(oppositeSeparatedAt(s)&&oppositeSeparatedAt(s+SAMPLE))markings.add(s,s+SAMPLE,a.right-.15,a.right,.035,.035,b.right-.15,b.right);
+    }
     if (hasBranch) group.add(branch.mesh(asphalt));
+    // Opposite-carriageway ramps share the same ground geometry and rail openings.
+    const westRoad=new Strip(start),westMarks=new Strip(start);
+    let hasWest=false;
+    for(const j of interchanges(start,end)) {
+      for(let p=Math.max(start,j.entry);p<Math.min(end,j.exit);p+=SAMPLE){
+        const q=Math.min(p+SAMPLE,end,j.exit),a=westBand(p,j)!,b=westBand(q,j)!;
+        const outer=otherCenter-ROAD_HALF;
+        if(a[0]<outer||b[0]<outer){
+          hasWest=true;westRoad.add(p,q,Math.min(a[0],outer),Math.min(a[1],outer),.028,.028,Math.min(b[0],outer),Math.min(b[1],outer));
+        }
+        if(a[0]<outer-.5&&b[0]<outer-.5)westMarks.add(p,q,a[0]+.10,a[0]+.22,.037,.037,b[0]+.10,b[0]+.22);
+        if(!westOpening(p)&&!westOpening(q)&&!bridgeJunction(p+.5,j)&&!bridgeJunction(q-.5,j))westMarks.add(p,q,a[1]-.22,a[1]-.10,.037,.037,b[1]-.22,b[1]-.10);
+        if(Math.abs(p-j.progress)>12&&Math.abs(q-j.progress)>12&&Math.abs(p-j.progress)<200){
+          const c=(a[0]+a[1])/2,d=(b[0]+b[1])/2;
+          westMarks.add(p,q,c-.06,c+.06,.038,.038,d-.06,d+.06);
+        }
+      }
+      for(let p=Math.max(start,j.progress+EAST_ENTRY_START);p<Math.min(end,j.exit);p+=SAMPLE){
+        const q=Math.min(p+SAMPLE,end,j.exit),a=eastEntryBand(p,j)!,b=eastEntryBand(q,j)!;
+        const r=ruralAt(p)!,next=ruralAt(q)!;
+        const leftA=Math.max(a[0],ROAD_HALF),leftB=Math.max(b[0],ROAD_HALF);
+        const rightA=Math.min(a[1],ruralBands(p,r)[0][0]),rightB=Math.min(b[1],ruralBands(q,next)[0][0]);
+        // Avoid overlapping the original rural or motorway pavement at the joins.
+        if(rightA>leftA||rightB>leftB){
+          hasWest=true;westRoad.add(p,q,leftA,Math.max(leftA,rightA),.028,.028,leftB,Math.max(leftB,rightB));
+          if(rightA>a[0]+.25&&rightB>b[0]+.25&&!eastOpening(p)&&!eastOpening(q))westMarks.add(p,q,a[0]+.08,a[0]+.20,.037,.037,b[0]+.08,b[0]+.20);
+          if(a[1]>ROAD_HALF+.5&&b[1]>ROAD_HALF+.5&&a[1]<ruralBands(p,r)[0][0]-.2&&b[1]<ruralBands(q,next)[0][0]-.2)westMarks.add(p,q,a[1]-.20,a[1]-.08,.037,.037,b[1]-.20,b[1]-.08);
+        }
+      }
+      // Entire transverse bridge belongs to exactly one streamed visual chunk.
+      if(j.progress>=start&&j.progress<end)for(const b of bridgeSupports(j)){
+        const model=new THREE.Mesh(villageBox,bridgeConcrete);model.scale.set(b.width,b.height,b.length);
+        model.position.set(b.x,b.y,start-j.progress);group.add(model);
+      }
+      if(j.progress>=start&&j.progress<end)for(const part of ['deck','north','south','mark'] as const){
+        const data=bridgeMesh(j,start,part),geometry=new THREE.BufferGeometry();
+        geometry.setAttribute('position',new THREE.BufferAttribute(data.vertices,3));
+        geometry.setIndex(new THREE.BufferAttribute(data.indices,1));geometry.computeVertexNormals();
+        // Asphalt is slightly above the ground at the approach joints, like other roads.
+        const model=new THREE.Mesh(geometry,part==='deck'?bridgeDeckMaterial:part==='mark'?white:bridgeConcrete);
+        model.position.y=.03;model.userData.ownsGeometry=true;group.add(model);
+      }
+    }
+    if(hasWest)group.add(westRoad.mesh(asphalt),westMarks.mesh(white));
     // Rural strips use a finer grid at the circular island and meet at the
     // centre line elsewhere. Geometry and surface classification share bands.
     const ruralStrip = new Strip(start), ruralMarks = new Strip(start), fields = new Strip(start), pavements = new Strip(start);
@@ -183,9 +271,22 @@ export class Highway {
       const r=ruralAt(s), next=ruralAt(s+1);if(!r||!next||r.id!==next.id)continue;
       hasRural=true;const a=ruralBands(s,r), b=ruralBands(s+1,r);
       for(let i=0;i<2;i++)ruralStrip.add(s,s+1,a[i][0],a[i][1],.028,.028,b[i][0],b[i][1]);
-      if(!villageSideStreet(s+.5,r))for(const edge of [0,1]){const x=a[edge][edge], y=b[edge][edge];ruralMarks.add(s,s+1,x+(edge===0?.08:-.20),x+(edge===0?.20:-.08),.036,.036,y+(edge===0?.08:-.20),y+(edge===0?.20:-.08));}
+      const sa=scenicBand(s,r), sb=scenicBand(s+1,r);
+      if(sa&&sb){
+        const al=Math.max(sa[0],a[1][1]),bl=Math.max(sb[0],b[1][1]);
+        if(sa[1]>al||sb[1]>bl)ruralStrip.add(s,s+1,Math.min(al,sa[1]),sa[1],.028,.028,Math.min(bl,sb[1]),sb[1]);
+        if(scenicSeparated(s,r)&&scenicSeparated(s+1,r)){
+          ruralMarks.add(s,s+1,sa[0]+.08,sa[0]+.20,.036,.036,sb[0]+.08,sb[0]+.20);
+          ruralMarks.add(s,s+1,sa[1]-.20,sa[1]-.08,.036,.036,sb[1]-.20,sb[1]-.08);
+          const sc=scenicCenter(s,r),sd=scenicCenter(s+1,r);
+          // Solid centre line along the narrow, winding alternate route.
+          ruralMarks.add(s,s+1,sc-.065,sc+.065,.037,.037,sd-.065,sd+.065);
+        }
+      }
+      const j=interchange(r),eastA=eastEntryBand(s,j),eastB=eastEntryBand(s+1,j),bridgeMouth=bridgeJunction(s+.5,j);
+      if(!villageSideStreet(s+.5,r))for(const edge of [0,1]){if(edge===0&&(bridgeMouth||(eastA&&eastB&&eastA[1]>=a[0][0]&&eastB[1]>=b[0][0])))continue;if(edge===1&&sa&&sb&&sa[0]<=a[1][1]&&sa[1]>=a[1][1])continue;const x=a[edge][edge], y=b[edge][edge];ruralMarks.add(s,s+1,x+(edge===0?.08:-.20),x+(edge===0?.20:-.08),.036,.036,y+(edge===0?.08:-.20),y+(edge===0?.20:-.08));}
       const c=ruralCenter(s,r),d=ruralCenter(s+1,r), ring=r.roundabout!==undefined&&Math.abs(s-r.roundabout)<ROUND_OUTER+4;
-      if(!ring&&!ruralOpening(s)&&!villageSideStreet(s+.5,r)&&(!ruralPassingAllowed(s,r)||((s%10+10)%10<4)))ruralMarks.add(s,s+1,c-.07,c+.07,.037,.037,d-.07,d+.07);
+      if(!ring&&!bridgeMouth&&!ruralOpening(s)&&!villageSideStreet(s+.5,r)&&(!ruralPassingAllowed(s,r)||((s%10+10)%10<4)))ruralMarks.add(s,s+1,c-.07,c+.07,.037,.037,d-.07,d+.07);
       if(villageSideStreet(s+.5,r)) {
         ruralStrip.add(s,s+1,c-VILLAGE_SIDE_REACH,c-4,.028,.028,d-VILLAGE_SIDE_REACH,d-4);
         ruralStrip.add(s,s+1,c+4,c+VILLAGE_SIDE_REACH,.028,.028,d+4,d+VILLAGE_SIDE_REACH);
@@ -221,10 +322,10 @@ export class Highway {
     if(hasPavement)group.add(pavements.mesh(pavementMaterial));
     for (const center of [0, otherCenter]) {
       for (const edge of [-ROAD_HALF, ROAD_HALF]) {
-        if (center === 0 && edge > 0) {
+        if (center === 0 && edge > 0 || center === otherCenter && edge < 0) {
           for (let s = start; s < end; s += SAMPLE) {
-            const opening = (!!serviceSection(s + SAMPLE / 2) && !separatedAt(s + SAMPLE / 2)) || ruralOpening(s+SAMPLE/2);
-            if (!opening || Math.floor(s / SAMPLE) % 2 === 0) markings.add(s, s + SAMPLE, edge - .075, edge + .075, .036);
+            const opening = center===otherCenter ? (westOpening(s+SAMPLE/2) || (!!oppositeServiceSection(s+SAMPLE/2)&&!oppositeSeparatedAt(s+SAMPLE/2))) : (!!serviceSection(s + SAMPLE / 2) && !separatedAt(s + SAMPLE / 2)) || ruralOpening(s+SAMPLE/2) || eastOpening(s+SAMPLE/2);
+            if (!opening || Math.floor(s / SAMPLE) % 2 === 0) markings.add(s, s + SAMPLE, center + edge - .075, center + edge + .075, .036);
           }
         } else markings.add(start, end, center + edge - .075, center + edge + .075, .032);
       }
@@ -252,7 +353,7 @@ export class Highway {
     const delineators = new THREE.InstancedMesh(delineatorGeometry, delineatorMaterial, positions.length * 2);
     const reflectors = new THREE.InstancedMesh(reflectorGeometry, reflectorMaterial, positions.length * 2);
     positions.forEach((s, i) => {
-      const offsets = [outerRailOffset(s) + .8, otherCenter - ROAD_HALF - 4.3];
+      const offsets = [outerRailOffset(s) + .8, oppositeOuterRailOffset(s)-.8];
       offsets.forEach((offset, j) => {
         const x = roadCenter(s) + offset * Math.hypot(1, roadSlope(s));
         instance(delineators, i * 2 + j, x, 0.5, start - s, 1, 1, 1);
@@ -261,13 +362,10 @@ export class Highway {
     });
     group.add(delineators, reflectors);
     const kind = roadsideSign(index);
-    const signs: { progress: number; offset: number; kind: SignKind }[] = networkSigns(start, end);
+    const signs: { progress: number; offset: number; kind: SignKind; direction?: 1 | -1 }[] = [...networkSigns(start, end),...oppositeNetworkSigns(start,end)];
     for(const r of ruralRoutes(start-220,end+220)){
       const entries: {progress:number;offset:number;kind:SignKind}[]=[
-        {progress:r.exit-200,offset:ROAD_HALF+7.8,kind:'rural-exit'},
-        {progress:r.exit+28,offset:ruralCenter(r.exit+28,r)+ruralHalf(r.exit+28,r)+5,kind:'rural-now'},
         {progress:r.merge-RURAL_RAMP-90,offset:ruralCenter(r.merge-RURAL_RAMP-90,r)+8,kind:'rural-return'},
-        {progress:r.village-200,offset:ruralCenter(r.village-200,r)+8,kind:'village'},
         {progress:r.village+200,offset:ruralCenter(r.village+200,r)+8,kind:'village-end'}];
       if(r.roundabout!==undefined)entries.push({progress:r.roundabout-65,offset:ruralCenter(r.roundabout-65,r)+8,kind:'roundabout'});
       if(r.signal!==undefined)entries.push({progress:r.signal-50,offset:ruralCenter(r.signal-50,r)+8,kind:'signal-ahead'});
@@ -311,12 +409,24 @@ export class Highway {
       const housing=new THREE.Mesh(villageBox,cameraBodyMaterial);housing.scale.set(.52,.8,.42);housing.position.y=2.85;model.add(housing);
       for(const y of [2.7,2.99]){const lens=new THREE.Mesh(cameraLensGeometry,cameraLensMaterial);lens.position.set(0,y,.215);model.add(lens);}group.add(model);
     }
+    const destinations=[...destinationSigns(start,end),...interchangeSigns(start,end)];
+    for(const item of destinations){
+      const key=JSON.stringify([item.lines,!!item.blue]);
+      let material=this.destinationMaterials.get(key);
+      if(!material){material=new THREE.MeshBasicMaterial({map:destinationTexture(item.lines,!!item.blue)});this.destinationMaterials.set(key,material);}
+      const model=new THREE.Group();model.position.set(roadX(item.progress,item.offset),0,start-item.progress);
+      model.rotation.y=item.yaw??(-Math.atan(roadSlope(item.progress))+(item.direction===-1?Math.PI:0));
+      const back=new THREE.Mesh(signBackGeometry,signBackMaterial);back.position.y=4.1;model.add(back);
+      const board=new THREE.Mesh(signGeometry,material);board.position.set(0,4.1,.05);model.add(board);
+      for(const x of [-1.7,1.7]){const pole=new THREE.Mesh(signPoleGeometry,postMaterial);pole.position.set(x,1.75,0);model.add(pole);}
+      group.add(model);
+    }
     // Existing decorative signs must not stand inside the new road or obscure exit signs.
-    if (kind && !serviceSection(start + 100) && !signs.length) signs.push({ progress: start + 100, offset: ROAD_HALF + 7.8, kind });
-    for (const { progress: s, offset, kind } of signs) {
+    if (kind && !tunnelAt(start+100) && !serviceSection(start + 100) && !signs.length && !destinations.length) signs.push({ progress: start + 100, offset: ROAD_HALF + 7.8, kind });
+    for (const { progress: s, offset, kind, direction } of signs) {
       const sign = new THREE.Group();
       sign.position.set(roadX(s, offset), 0, start - s);
-      sign.rotation.y = -Math.atan(roadSlope(s));
+      sign.rotation.y = -Math.atan(roadSlope(s))+(direction===-1?Math.PI:0);
       const back = new THREE.Mesh(signBackGeometry, signBackMaterial);
       back.position.set(0, 4.1, 0); sign.add(back);
       const board = new THREE.Mesh(signGeometry, this.signs[kind]);
@@ -340,7 +450,7 @@ export class Highway {
       const s = start + rng() * LENGTH;
       const side = i % 4 < 2 ? 1 : -1;
       const spacing = rng() * 80;
-      let x = side > 0 ? Math.max(roadCenter(s) + 21, roadX(s, outerRailOffset(s)) + 9) + spacing : roadCenter(s) - 48 - spacing;
+      let x = side > 0 ? Math.max(roadCenter(s) + 21, roadX(s, outerRailOffset(s)) + 9) + spacing : Math.min(roadCenter(s)-48,roadX(s,oppositeOuterRailOffset(s))-9)-spacing;
       const rural=ruralAt(s);
       if(rural&&side>0){
         const [left,right]=ruralBands(s,rural), forest=Math.floor((s-rural.exit)/320)%2!==0;
@@ -349,7 +459,14 @@ export class Highway {
         if(Math.abs(s-rural.village)<245||Math.min(s-rural.exit,rural.merge-s)<150||!forest)x=roadX(s,right[1]+65)+spacing*.4;
         else x=roadX(s,i%4===0?left[0]-9-spacing*.35:right[1]+9+spacing*.35);
         x=Math.max(x,roadX(s,MAIN_TREE_CLEARANCE));
+        const scenic=scenicBand(s,rural);
+        if(scenic){const hamlet=Math.abs(s-scenicRoute(rural).village)<140;
+          if(x>roadX(s,scenic[0]-(hamlet?22:12))&&x<roadX(s,scenic[1]+(hamlet?22:12)))x=roadX(s,scenic[1]+(hamlet?27:15))+spacing*.3;
+        }
       }
+        if(tunnelAt(s)&&roadOffset(x,s)>TUNNEL_LEFT-16&&roadOffset(x,s)<TUNNEL_RIGHT+16)x=roadX(s,side>0?TUNNEL_RIGHT+19:TUNNEL_LEFT-19);
+        if(garageSceneryClear(s,x,10))x=roadCenter(s)+side*(side>0?435:245);
+        if(interchangeSceneryClear(s,x,10))x=side>0?roadCenter(s)+315+spacing:roadCenter(s)-185-spacing*.4;
       const scale = 0.75 + rng() * 1.5;
       instance(trunks, i, x, 1.3 * scale, start - s, scale, scale, scale);
       const angle = rng() * Math.PI;
@@ -370,7 +487,11 @@ export class Highway {
     for (let i = 0; i < 6; i++) {
       const s = start + rng() * LENGTH;
       const side = i % 2 ? 1 : -1;
-      instance(hills, i, roadCenter(s) + side * ((side>0&&ruralAt(s)?275:125) + rng() * 45), -8, start - s, 45 + rng() * 30, 14 + rng() * 22, 45 + rng() * 40);
+      let x=roadCenter(s) + side * ((side>0&&ruralAt(s)?340:125) + rng() * 45);
+      if(tunnelsNear(s-90,s+90).length)x=roadX(s,side>0?TUNNEL_RIGHT+145:TUNNEL_LEFT-145);
+      if(garageSceneryClear(s,x,95))x=roadCenter(s)+side*(side>0?535:320);
+      if(interchangeSceneryClear(s,x,95))x=roadCenter(s)+side*(side>0?385:245);
+      instance(hills, i, x, -8, start - s, 45 + rng() * 30, 14 + rng() * 22, 45 + rng() * 40);
       hills.setColorAt(i, new THREE.Color(i % 2 ? 0x829956 : 0x738d58));
     }
     group.add(hills);

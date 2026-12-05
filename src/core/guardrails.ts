@@ -1,5 +1,6 @@
+import { westOpening, eastOpening } from './interchange.ts';
 import { ruralOpening } from './rural-road.ts';
-import { outerRailOffset, separatedAt, serviceSection } from './road-network.ts';
+import { outerRailOffset, separatedAt, serviceSection, oppositeOuterRailOffset, oppositeSeparatedAt, oppositeServiceSection } from './road-network.ts';
 import { OPPOSITE_CENTER, ROAD_HALF, roadCenter, roadSlope } from './driving.ts';
 
 /** Shared road sampling grid, including the 160 m visual chunk boundaries. */
@@ -13,19 +14,21 @@ export const GUARDRAIL_HEIGHT = .85;
 export const GUARDRAIL_HALF_WIDTH = .08;
 export const GUARDRAIL_OVERLAP = .12;
 export const GUARDRAIL_RADIUS = 80;
-/** Three base barriers plus two parallel barriers along separated service roads. */
-export const GUARDRAIL_MAX_COLLIDERS = (2 * Math.ceil(GUARDRAIL_RADIUS / ROAD_SAMPLE) + 1) * 5;
+/** Three base barriers plus two parallel barriers per separated service road. */
+export const GUARDRAIL_MAX_COLLIDERS = (2 * Math.ceil(GUARDRAIL_RADIUS / ROAD_SAMPLE) + 1) * 7;
 export interface RailSpan { left: number; right: number }
 /** Endpoint offsets for each rail chord. Rendering and physics consume this
  * same list, so no invisible barrier can remain across a junction opening. */
 export function guardrailSpans(index: number): RailSpan[] {
   const start = index * ROAD_SAMPLE, end = start + ROAD_SAMPLE;
   const [median, main, opposite] = GUARDRAIL_OFFSETS;
-  const spans = [ { left: median, right: median }, { left: outerRailOffset(start), right: outerRailOffset(end) }, { left: opposite, right: opposite } ];
-  if (ruralOpening(start) || ruralOpening(end)) spans.splice(1, 1);
+  const spans = [ { left: median, right: median }, { left: outerRailOffset(start), right: outerRailOffset(end) }, { left: oppositeOuterRailOffset(start), right: oppositeOuterRailOffset(end) } ];
+  if (westOpening(start) || westOpening(end)) spans.splice(2, 1);
+  if (ruralOpening(start) || ruralOpening(end) || eastOpening(start) || eastOpening(end)) spans.splice(1, 1);
   if (separatedAt(start) && separatedAt(end)) {
     spans.push({ left: main, right: main }, { left: serviceSection(start)!.left - .5, right: serviceSection(end)!.left - .5 });
   }
+  if (oppositeSeparatedAt(start) && oppositeSeparatedAt(end)) spans.push({left:opposite,right:opposite},{left:oppositeServiceSection(start)!.right+.5,right:oppositeServiceSection(end)!.right+.5});
   return spans;
 }
 

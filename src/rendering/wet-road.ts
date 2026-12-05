@@ -1,3 +1,4 @@
+import { tunnelWetnessFactor } from '../core/tunnel.ts';
 import * as THREE from 'three';
 import { MAX_SPRAY_PER_VEHICLE, MAX_WET_VEHICLES, sprayCount, sprayPoint, wetTraffic } from '../core/wet-road.ts';
 import { trafficPose, VEHICLE_LENGTH, type TrafficVehicle } from '../traffic/traffic.ts';
@@ -52,7 +53,9 @@ export class WetRoadEffects {
       const { x, z, yaw } = trafficPose(v, origin), cos = Math.cos(yaw), sin = Math.sin(yaw), truck = v.kind === 'truck';
       // Stable phase varies by vehicle id, not by its position in the nearest list.
       let seed = 0; for (let i = 0; i < v.id.length; i++) seed = (Math.imul(seed, 31) + v.id.charCodeAt(i)) >>> 0;
-      const count = Math.round(wetness * sprayCount(v.speed, truck, scale));
+      const localWetness=wetness*tunnelWetnessFactor(v.progress,v.offset,v.groundY??0);
+      if(localWetness<=0)continue;
+      const count = Math.round(localWetness * sprayCount(v.speed, truck, scale));
       for (let i = 0; i < count; i++) {
         const p = sprayPoint(i, this.time + (seed % 997) / 997, v.speed, truck);
         const k = points++ * 3;

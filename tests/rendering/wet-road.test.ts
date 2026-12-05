@@ -1,3 +1,4 @@
+import { motorwayTunnel } from '../../src/core/tunnel.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -41,4 +42,16 @@ test('partially dry asphalt retains scaled spray and reflections', () => {
   assert.ok(effects.spray.geometry.drawRange.count < full);
   effects.update(vehicles, 0, 0, .05, 1, true, false, 1, 0);
   assert.equal(effects.spray.visible, false); assert.equal(effects.reflections.count, 0);
+});
+
+
+test('dry tunnel interiors suppress road spray and reflections even in heavy rain',()=>{
+  const scene=new THREE.Scene(),effects=new WetRoadEffects(scene);
+  const t=motorwayTunnel(0),p=t.start+80;
+  const vehicles=new Traffic().sample(0).map(v=>({...v,progress:p,speed:30}));
+  effects.update(vehicles,p,0,.05,1,false,true,0,1);
+  assert.equal(effects.spray.visible,false);assert.equal(effects.reflections.count,0);
+  const outside=t.start-40;
+  effects.update(vehicles.map(v=>({...v,progress:outside})),outside,0,.05,1,false,true,0,1);
+  assert.ok(effects.spray.visible&&effects.reflections.visible);
 });

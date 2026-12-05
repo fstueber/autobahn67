@@ -1,25 +1,33 @@
+import { tunnelLimit, tunnelsNear, TUNNEL_LEFT, TUNNEL_RIGHT, TUNNEL_LIMIT } from './tunnel.ts';
+import { onBridge, interchange, eastEntryBand, westBand, EAST_ENTRY_START, bridgeMapOffset } from './interchange.ts';
 import { ROAD_HALF } from './driving.ts';
 import { roadSurface } from './road-network.ts';
-import { ruralAt, ruralCenter, ruralHalf, ruralRoutes, ruralSpeedLimit, ruralSignalPhase, villageSideSignalPhase, villageSideStreet, RURAL_RAMP, type RuralRoute, type SignalPhase } from './rural-road.ts';
+import { ruralAt, onScenicRoad, scenicSpeedLimit, scenicCenter, scenicRoute, SCENIC_HALF, ruralCenter, ruralHalf, ruralRoutes, ruralSpeedLimit, ruralSignalPhase, villageSideSignalPhase, villageSideStreet, RURAL_RAMP, type RuralRoute, type SignalPhase } from './rural-road.ts';
 
 export type Direction = 1 | -1;
-export type Limit = 30 | 50 | 60 | 100 | 120;
+export type Limit = 10 | 30 | 50 | 60 | 100 | 120;
 export const CAMERA_TOLERANCE = 5; // Game rule, not a real-world enforcement threshold.
 export const MAX_OFFENCES = 30;
 const motorwayStart = (r: RuralRoute) => r.exit + 650;
 const motorwayEnd = (r: RuralRoute) => r.exit + 1050;
 
-export function motorwayLimit(progress: number): 120 | null {
+export function motorwayLimit(progress: number, direction:Direction=1): 100 | 120 | null {
+  const tunnel=tunnelLimit(progress);
+  if(tunnel!==null)return tunnel;
+  if(direction===-1)return null;
   const r = ruralAt(progress);
   return r && progress >= motorwayStart(r) && progress < motorwayEnd(r) ? 120 : null;
 }
 
 /** null means no posted limit (or not on a regulated road). */
-export function speedLimitAt(progress: number, offset: number): Limit | null {
-  const surface = roadSurface(progress, offset);
-  if (surface === 'motorway') return motorwayLimit(progress);
+export function speedLimitAt(progress: number, offset: number,height=.65): Limit | null {
+  const surface = roadSurface(progress, offset,height);
+  if(surface==='garage')return 10;
+  if(surface==='interchange')return onBridge(progress,offset,height)?30:60;
+  if (surface === 'motorway' || surface === 'opposite') return motorwayLimit(progress,surface==='opposite'?-1:1);
   const r = surface === 'rural' ? ruralAt(progress) : undefined;
   if (!r) return null;
+  if (onScenicRoad(progress,offset,r)) return scenicSpeedLimit(progress,r);
   if (villageSideStreet(progress, r) && Math.abs(offset - ruralCenter(progress, r)) > 6) return 30;
   return ruralSpeedLimit(progress, r);
 }
@@ -55,8 +63,19 @@ export function regulationSigns(from: number, to: number): RegulationSign[] {
     const boundaries = [r.exit+RURAL_RAMP, r.merge-RURAL_RAMP, r.village-200, r.village+200];
     if (r.roundabout !== undefined) boundaries.push(r.roundabout-65,r.roundabout+65);
     for (const p of boundaries) for (const direction of [1,-1] as const) {
-      signs.push({progress:p,offset:ruralCenter(p,r)+direction*(ruralHalf(p,r)+1.2),direction,
+      // Move the existing ramp-end sign away from the new T-junction mouth.
+      const q=p===r.exit+RURAL_RAMP?p+11:p;
+      signs.push({progress:q,offset:ruralCenter(q,r)+direction*(ruralHalf(q,r)+1.2),direction,
         limit:ruralSpeedLimit(p+direction*.1,r)});
+    }
+    const j=interchange(r),entry=j.progress+EAST_ENTRY_START+80,exit=j.exit-85;
+    signs.push({progress:entry,offset:eastEntryBand(entry,j)![0]-1.5,direction:1,limit:60},
+      {progress:exit,offset:westBand(exit,j)![0]-1.5,direction:-1,limit:60},
+      {progress:j.progress-8,offset:bridgeMapOffset(j,j.west)+3,direction:1,transverse:true,limit:30},
+      {progress:j.progress+8,offset:bridgeMapOffset(j,j.east)-3,direction:-1,transverse:true,limit:30});
+    const branch=scenicRoute(r);
+    for (const p of [branch.start+140,branch.village-110,branch.village+110,branch.end-140]) {
+      for(const direction of [1,-1] as const) signs.push({progress:p,offset:scenicCenter(p,r)+direction*(SCENIC_HALF+1.4),direction,limit:scenicSpeedLimit(p+direction*.1,r)});
     }
     // A ramp has a 60 limit as soon as it separates; place the first sign on
     // the already separate pavement, rather than in a live motorway lane.
@@ -69,10 +88,16 @@ export function regulationSigns(from: number, to: number): RegulationSign[] {
       signs.push({progress:p,offset:ruralCenter(p,r)+side*13,direction,limit:30,transverse:true});
     }
   }
+  for(const t of tunnelsNear(from-1,to+1)){
+    signs.push({progress:t.start,offset:TUNNEL_RIGHT-.6,direction:1,limit:TUNNEL_LIMIT},
+      {progress:t.end,offset:TUNNEL_RIGHT+.7,direction:1,limit:null},
+      {progress:t.end,offset:TUNNEL_LEFT+.6,direction:-1,limit:TUNNEL_LIMIT},
+      {progress:t.start,offset:TUNNEL_LEFT-.7,direction:-1,limit:null});
+  }
   return signs.filter(s=>s.progress>=from&&s.progress<to).sort((a,b)=>a.progress-b.progress);
 }
 
-export interface DrivingSample { progress: number; offset: number; speed: number; time: number }
+export interface DrivingSample { progress: number; offset: number; speed: number; time: number; height?: number }
 export interface DrivingOffence { kind: 'speeding' | 'red-light'; checkpoint: string; progress: number; time: number; speed: number; limit?: Limit }
 const interpolate = (a:number,b:number,t:number) => a+(b-a)*t;
 function crossing(a:number,b:number,line:number,dir:Direction):number|undefined {
@@ -85,14 +110,15 @@ const isRed=(phase:SignalPhase)=>phase==='red'||phase==='red-amber';
 export function detectOffences(a:DrivingSample,b:DrivingSample):DrivingOffence[] {
   if (![a.progress,a.offset,a.speed,a.time,b.progress,b.offset,b.speed,b.time].every(Number.isFinite) ||
       a.speed<0 || b.speed<0 || b.time<=a.time || b.time-a.time>.1 || Math.hypot(b.progress-a.progress,b.offset-a.offset)>8) return [];
+  if(roadSurface(a.progress,a.offset,a.height)==='garage'||roadSurface(b.progress,b.offset,b.height)==='garage')return [];
   const result:DrivingOffence[]=[];
   const from=Math.min(a.progress,b.progress),to=Math.max(a.progress,b.progress);
-  const at=(t:number)=>({progress:interpolate(a.progress,b.progress,t),offset:interpolate(a.offset,b.offset,t),time:interpolate(a.time,b.time,t),speed:interpolate(a.speed,b.speed,t)});
+  const at=(t:number)=>({progress:interpolate(a.progress,b.progress,t),offset:interpolate(a.offset,b.offset,t),time:interpolate(a.time,b.time,t),speed:interpolate(a.speed,b.speed,t),height:interpolate(a.height??.65,b.height??.65,t)});
   for(const camera of speedCameras(from,to+.000001)) {
     const t=crossing(a.progress,b.progress,camera.progress,camera.direction);
     if(t===undefined)continue;
     const s=at(t),r=ruralAt(s.progress);
-    if(roadSurface(s.progress,s.offset)!==camera.road || (camera.road==='rural'&&(!r||camera.direction*(s.offset-ruralCenter(s.progress,r))<0)))continue;
+    if(roadSurface(s.progress,s.offset,s.height)!==camera.road || (camera.road==='rural'&&(!r||onScenicRoad(s.progress,s.offset,r)||camera.direction*(s.offset-ruralCenter(s.progress,r))<0)))continue;
     if(s.speed>camera.limit+CAMERA_TOLERANCE)result.push({kind:'speeding',checkpoint:camera.id,progress:s.progress,time:s.time,speed:s.speed,limit:camera.limit});
   }
   for(const r of ruralRoutes(from-10,to+10)) {

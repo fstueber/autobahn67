@@ -1,10 +1,13 @@
-import { serviceArea, STATION_MAX_SOLIDS } from '../../src/core/service-area.ts';
-import { junction, serviceSection } from '../../src/core/road-network.ts';
+import { motorwayTunnel, tunnelChunkIndices } from '../../src/core/tunnel.ts';
+import { villageGarage, garagePoint, garageFloor, garageRamps, rampHeight } from "../../src/core/garage.ts";
+import { interchange, bridgeHeight, bridgeSupports, BRIDGE_HEIGHT } from '../../src/core/interchange.ts';
+import { serviceArea, STATION_PAIR_MAX_SOLIDS } from '../../src/core/service-area.ts';
+import { junction, serviceSection, stationProgress, stationWorldOffset, oppositeServiceSection } from '../../src/core/road-network.ts';
 import { ruralRoute } from '../../src/core/rural-road.ts';
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Car, initializePhysics } from '../../src/physics/car.ts';
-import { MAX_SPEED, roadCenter, roadOffset, roadSlope, STEP } from '../../src/core/driving.ts';
+import { OPPOSITE_CENTER, LANE_WIDTH, MAX_SPEED, roadCenter, roadOffset, roadSlope, STEP } from '../../src/core/driving.ts';
 import { GUARDRAIL_OFFSETS, GUARDRAIL_MAX_COLLIDERS, guardrailSpans, guardrailWindow, roadX } from '../../src/core/guardrails.ts';
 import { Traffic, VEHICLE_LENGTH } from '../../src/traffic/traffic.ts';
 import type { Controls } from '../../src/core/driving.ts';
@@ -329,7 +332,7 @@ test('petrol pump islands are solid, use impact feedback and remain bounded afte
   assert.ok(car.body.translation().x < b.x, 'must not pass through the pump');
   assert.ok(car.telemetry.condition.health < 100);
   assert.equal(car.recoveryCount, 0);
-  assert.ok(car.facilityColliderCount > 0 && car.facilityColliderCount <= STATION_MAX_SOLIDS);
+  assert.ok(car.facilityColliderCount > 0 && car.facilityColliderCount <= STATION_PAIR_MAX_SOLIDS);
   assert.ok(car.worldOrigin > 2048);
   car.body.setTranslation({ x: roadX(b.progress + 500, 0), y: .65, z: car.worldOrigin - b.progress - 500 }, true);
   car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
@@ -414,3 +417,133 @@ test('wet road reduces service braking at equal initial speed; clearing rain res
   assert.ok(wet > dry + .1, `wet=${wet}, dry=${dry}`);
   assert.ok(Math.abs(restored-dry)<.01);
 });
+
+test('bridge deck supports raycast wheels above the motorway and survives a floating-origin rebase',()=>withCar(car=>{
+  const j=interchange(ruralRoute(0)),x=j.highEast-5;
+  car.body.setTranslation({x,y:bridgeHeight(j,x)+.75,z:car.worldOrigin-j.progress-2.2},true);
+  car.body.setRotation({x:0,y:Math.SQRT1_2,z:0,w:Math.SQRT1_2},true);
+  car.body.setLinvel({x:0,y:0,z:0},true);
+  advance(car,1);
+  assert.equal(car.recoveryCount,0);assert.equal(car.groundedWheels,4);
+  assert.equal(car.bridgeColliderCount,3+bridgeSupports(j).length);
+  assert.ok(car.body.translation().y>BRIDGE_HEIGHT+.3);
+  assert.ok(car.worldOrigin!==0);
+  advance(car,2,{...gas,throttle:.4});
+  assert.ok(car.body.translation().x<x-2);assert.ok(car.body.translation().y>BRIDGE_HEIGHT+.25);
+  assert.equal(car.recoveryCount,0);assert.equal(car.telemetry.offroad,false);
+  car.body.setTranslation({x:roadX(j.exit+150,0),y:.75,z:car.worldOrigin-j.exit-150},true);
+  car.body.setLinvel({x:0,y:0,z:0},true);advance(car,.1);
+  assert.equal(car.bridgeColliderCount,0);
+}));
+
+test('motorway suspension remains on ground beneath the bridge in both directions',()=>{
+  const j=interchange(ruralRoute(0));
+  for(const offset of [0,OPPOSITE_CENTER])withCar(car=>{
+    car.body.setTranslation({x:roadX(j.progress,offset),y:.75,z:car.worldOrigin-j.progress},true);
+    car.body.setLinvel({x:0,y:0,z:0},true);advance(car,1);
+    assert.equal(car.groundedWheels,4);assert.ok(car.body.translation().y<1);
+    assert.equal(car.recoveryCount,0);assert.equal(car.telemetry.offroad,false);
+    assert.equal(car.bridgeColliderCount,3+bridgeSupports(j).length);
+  });
+});
+
+
+test('recovery on the opposite motorway keeps the car in that carriageway',()=>withCar(car=>{
+  const j=interchange(ruralRoute(0)),p=j.entry-100;
+  car.body.setTranslation({x:roadX(p,OPPOSITE_CENTER),y:.65,z:car.worldOrigin-p},true);
+  car.reset();
+  assert.ok(Math.abs(roadOffset(car.body.translation().x,car.progress)-(OPPOSITE_CENTER-LANE_WIDTH))<1e-5);
+  const q=car.body.rotation();assert.ok(1-2*(q.x*q.x+q.y*q.y)<-.8);
+}));
+
+test('all five underground garage floors support the car without recovery or ground-level interference',()=>{
+  const g=villageGarage(ruralRoute(0));
+  withCar(car=>{
+    for(let level=1;level<=5;level++){
+      const p=garagePoint(g,55,0,garageFloor(level)+.75);
+      car.body.setTranslation({x:p.x,y:p.y,z:car.worldOrigin-p.progress},true);
+      car.body.setRotation({x:0,y:0,z:0,w:1},true);
+      car.body.setLinvel({x:0,y:0,z:0},true);car.body.setAngvel({x:0,y:0,z:0},true);
+      advance(car,1,brake);
+      assert.equal(car.recoveryCount,0);assert.equal(car.groundedWheels,4);
+      assert.ok(Math.abs(car.body.translation().y-garageFloor(level)-.65)<.4);
+      assert.ok(car.garageColliderCount>0);assert.equal(car.telemetry.offroad,false);
+    }
+    assert.notEqual(car.worldOrigin,0);
+    const roof=garagePoint(g,55,0,.75);
+    car.body.setTranslation({x:roof.x,y:roof.y,z:car.worldOrigin-roof.progress},true);
+    car.body.setLinvel({x:0,y:0,z:0},true);advance(car,1,brake);
+    assert.equal(car.groundedWheels,4);assert.ok(car.body.translation().y>.35);
+    const p=ruralRoute(0).exit;
+    car.body.setTranslation({x:roadX(p,0),y:.75,z:car.worldOrigin-p},true);car.body.setLinvel({x:0,y:0,z:0},true);advance(car,.2,brake);
+    assert.equal(car.garageColliderCount,0);
+  });
+});
+test('open entrance descends through the excavated ground and has a real sloping suspension surface',()=>{
+  for(const scenic of [false,true])withCar(car=>{
+    const g=villageGarage(ruralRoute(0),scenic),ramp=garageRamps()[0],u=18;
+    const p=garagePoint(g,u,0,rampHeight(ramp,u)!+.75),yaw=-g.side*Math.PI/2;
+    car.body.setTranslation({x:p.x,y:p.y,z:car.worldOrigin-p.progress},true);
+    car.body.setRotation({x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)},true);
+    car.body.setLinvel({x:0,y:0,z:0},true);advance(car,1,brake);
+    assert.equal(car.recoveryCount,0);assert.equal(car.groundedWheels,4);
+    assert.ok(car.body.translation().y<-.5);assert.equal(car.telemetry.offroad,false);
+  });
+});
+
+
+test('both tunnel portals support continuous ground-level driving and stream through origin rebases',()=>{
+  const t=motorwayTunnel(0);
+  for(const direction of [1,-1] as const)withCar(car=>{
+    const offset=direction===1?0:OPPOSITE_CENTER;
+    const p=direction===1?t.start-12:t.end+12;
+    const heading=-Math.atan(roadSlope(p))+(direction===-1?Math.PI:0);
+    car.body.setTranslation({x:roadX(p,offset),y:.75,z:car.worldOrigin-p},true);
+    car.body.setRotation({x:0,y:Math.sin(heading/2),z:0,w:Math.cos(heading/2)},true);
+    car.body.setLinvel({x:0,y:0,z:0},true);
+    advance(car,1,brake);
+    assert.equal(car.groundedWheels,4);assert.equal(car.recoveryCount,0);
+    car.body.setLinvel({x:-Math.sin(heading)*18,y:0,z:-Math.cos(heading)*18},true);
+    advance(car,2,neutral);
+    assert.ok(car.progress>t.start&&car.progress<t.end);
+    assert.equal(car.groundedWheels,4);assert.equal(car.telemetry.offroad,false);
+    assert.equal(car.recoveryCount,0);assert.equal(car.facilityContact,false);
+    assert.equal(car.tunnelColliderCount,tunnelChunkIndices(car.progress).length);
+    assert.notEqual(car.worldOrigin,0);
+    const remote=t.end+250;
+    car.body.setTranslation({x:roadX(remote,offset),y:.75,z:car.worldOrigin-remote},true);
+    car.body.setLinvel({x:0,y:0,z:0},true);advance(car,.2,brake);
+    assert.equal(car.tunnelColliderCount,0);
+  });
+});
+
+
+test('opposite service road and forecourt support the car, with direction-preserving recovery',()=>withCar(car=>{
+  const id=.5;
+  for(const d of [-100,0,120,280,420]){
+    const p=stationProgress(id,d),section=oppositeServiceSection(p)!;
+    car.body.setTranslation({x:roadX(p,section.center),y:.65,z:car.worldOrigin-p},true);
+    car.body.setRotation({x:0,y:Math.sin((Math.PI-Math.atan(roadSlope(p)))/2),z:0,w:Math.cos((Math.PI-Math.atan(roadSlope(p)))/2)},true);
+    car.body.setLinvel({x:0,y:0,z:0},true);
+    advance(car,.25);
+    assert.equal(car.recoveryCount,0);assert.equal(car.telemetry.offroad,false);assert.equal(car.guardrailContact,false);
+    assertGuardrailCount(car,car.progress);
+  }
+  const p=stationProgress(id,125);
+  car.body.setTranslation({x:roadX(p,stationWorldOffset(id,60)),y:.65,z:car.worldOrigin-p},true);
+  car.body.setLinvel({x:0,y:0,z:0},true);
+  advance(car,.25);assert.equal(car.recoveryCount,0);assert.equal(car.telemetry.offroad,false);
+  assert.ok(car.facilityColliderCount>0&&car.facilityColliderCount<=STATION_PAIR_MAX_SOLIDS);
+  car.reset();assert.ok(Math.abs(roadOffset(car.body.translation().x,car.progress)-(OPPOSITE_CENTER-LANE_WIDTH))<1e-6);
+}));
+
+test('opposite-side fuel bay supports the actual parked-car refuelling transaction',()=>withCar(car=>{
+  const bay=serviceArea(.5).bays[0];
+  car.body.setTranslation({x:bay.x,y:.65,z:car.worldOrigin-bay.progress},true);
+  car.body.setRotation({x:0,y:Math.sin(bay.yaw/2),z:0,w:Math.cos(bay.yaw/2)},true);
+  car.body.setLinvel({x:0,y:0,z:0},true);
+  assert.equal(car.selectGear('P',0),'ok');assert.equal(car.toggleIgnition(1),'ok');
+  assert.equal(car.pumpAccess.bay?.id,bay.id);assert.equal(car.pumpAccess.status,'ready');
+  car.setPumpOccupancy(b=>b.id===bay.id);assert.equal(car.refuelAtPump(5,bay.id),0);
+  car.setPumpOccupancy(()=>false);assert.equal(car.refuelAtPump(5,bay.id),5);
+}));

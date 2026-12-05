@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {StationTraffic, MAX_STATION_TRAFFIC, stationOffset} from '../src/traffic/station-traffic.ts';
 import {Traffic, MAX_SCENE_TRAFFIC, trafficPose} from '../src/traffic/traffic.ts';
-import {junction,roadSurface} from '../src/core/road-network.ts';
+import {junction,roadSurface,stationStart,stationDirection} from '../src/core/road-network.ts';
 import {serviceArea} from '../src/core/service-area.ts';
 import {roadOffset,STEP} from '../src/core/driving.ts';
 import {roadX} from '../src/core/guardrails.ts';
@@ -56,14 +56,14 @@ test('station visitor routes clear low solid facility geometry on varied road cu
   const aa=axes(a.yaw),bb=axes(b.yaw),delta=[b.x-a.x,a.progress-b.progress];
   return [...aa,...bb].every(u=>Math.abs(dot(delta,u))<a.width/2*Math.abs(dot(aa[0],u))+a.length/2*Math.abs(dot(aa[1],u))+b.width/2*Math.abs(dot(bb[0],u))+b.length/2*Math.abs(dot(bb[1],u)));
  };
- for(let id=-5;id<=5;id++){
-  const area=serviceArea(id),s=junction(id).serviceStart;
+ for(let id=-5;id<=5.5;id+=.5){
+  const area=serviceArea(id),s=stationStart(id),direction=stationDirection(id);
   const solids=area.boxes.filter(b=>b.solid&&b.y-b.height/2<1.3);
-  for(const bay of area.bays){const bd=bay.progress-s;
+  for(const bay of area.bays){const bd=direction*(bay.progress-s);
    for(const [phase,from,to] of [['approach',112,bd],['leave',bd,224]] as const)for(let d=from;d<=to;d+=.25){
-    const lo=Math.max(from,d-.01),hi=Math.min(to,d+.01),x=roadX(s+d,stationOffset(s,d,phase,bay));
-    const yaw=-Math.atan2(roadX(s+hi,stationOffset(s,hi,phase,bay))-roadX(s+lo,stationOffset(s,lo,phase,bay)),hi-lo);
-    const pose={x,progress:s+d,yaw,width:1.9,length:4.65};
+    const lo=Math.max(from,d-.01),hi=Math.min(to,d+.01),x=roadX(s+direction*d,stationOffset(s,d,phase,bay,direction));
+    const yaw=-Math.atan2(roadX(s+direction*hi,stationOffset(s,hi,phase,bay,direction))-roadX(s+direction*lo,stationOffset(s,lo,phase,bay,direction)),direction*(hi-lo));
+    const pose={x,progress:s+direction*d,yaw,width:1.9,length:4.65};
     for(const box of solids)assert.ok(!overlaps(pose,box),`${id} ${bay.id} ${phase} ${d} ${box.id}`);
    }
   }

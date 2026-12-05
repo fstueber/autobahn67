@@ -142,8 +142,8 @@ export class TrafficModels {
     for (let i = 0; i < Math.min(vehicles.length, MAX_SCENE_TRAFFIC + 1); i++) {
       const vehicle = vehicles[i];
       const pose = trafficPose(vehicle, origin);
-      this.root.position.set(pose.x, .025, pose.z);
-      this.root.rotation.set(0, pose.yaw, 0); this.root.updateMatrix();
+      this.root.position.set(pose.x, pose.y+.025, pose.z);
+      this.root.rotation.set(vehicle.posePitch ?? 0, pose.yaw, 0, 'YXZ'); this.root.updateMatrix();
       for (const p of MODELS[vehicle.kind]) {
         const mesh = this.batches.get(p.type)!;
         this.local.position.set(...p.position); this.local.scale.set(...p.size); this.local.updateMatrix();

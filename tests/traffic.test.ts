@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Traffic, trafficPose, MAX_TRAFFIC, TRAFFIC_AHEAD, TRAFFIC_BEHIND, VEHICLE_LENGTH } from '../src/traffic/traffic.ts';
+import { Traffic, trafficPose, playerSignalsTowardLane, MAX_TRAFFIC, TRAFFIC_AHEAD, TRAFFIC_BEHIND, VEHICLE_LENGTH } from '../src/traffic/traffic.ts';
 import type { TrafficPlayer } from '../src/traffic/traffic.ts';
 import { LANE_WIDTH, OPPOSITE_CENTER, roadOffset, roadSlope, STEP } from '../src/core/driving.ts';
 
@@ -159,4 +159,28 @@ test('new motorway vehicles inside a posted 120 km/h zone start within its limit
   assert.ok(limited.length>0);
   assert.ok(limited.every(v=>v.speed<=120/3.6+1e-8));
   assert.ok(limited.some(v=>v.profile.desiredSpeed>120/3.6));
+});
+
+test('reversing the view streams the opposite horizon without replacing nearby vehicles',()=>{
+  const traffic=new Traffic(2026,false);
+  const before=traffic.activeVehicles().filter(v=>Math.abs(v.progress)<155);
+  traffic.step({progress:0,offset:OPPOSITE_CENTER,speed:-20,viewDirection:-1});
+  assert.equal(traffic.viewDirection,-1);
+  const after=traffic.sample(0);
+  assert.ok(after.some(v=>v.progress<-500));
+  assert.ok(after.every(v=>v.progress>=-TRAFFIC_AHEAD&&v.progress<=TRAFFIC_BEHIND));
+  assert.ok(before.every(v=>traffic.activeVehicles().some(a=>a.id===v.id)));
+  assert.ok(traffic.activeCount<=MAX_TRAFFIC);
+  for(let i=0;i<1000;i++)traffic.step({progress:-i*.5,offset:OPPOSITE_CENTER,speed:-30,viewDirection:-1});
+  assert.ok(traffic.sample(-500).some(v=>v.progress<-800));
+  assert.ok(traffic.activeCount<=MAX_TRAFFIC);
+});
+
+
+test('opposite motorway drivers reserve their intended adjacent lane only in their driving direction',()=>{
+  const player={progress:0,offset:OPPOSITE_CENTER,speed:-20,viewDirection:-1 as const,signal:'left' as const};
+  assert.equal(playerSignalsTowardLane(player,-1,2),true);
+  assert.equal(playerSignalsTowardLane(player,-1,0),false);
+  assert.equal(playerSignalsTowardLane(player,1,2),false);
+  assert.equal(playerSignalsTowardLane({...player,speed:5},-1,2),false);
 });

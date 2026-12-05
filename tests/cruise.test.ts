@@ -90,3 +90,11 @@ test('hot or disabled engine cancels assistance and cannot reactivate it', () =>
     assert.notEqual(c.command('resume', t, 0), '');
   }
 });
+
+
+test('adaptive cruise selects the leader ahead in the opposite motorway direction',()=>{
+  const base={id:'reverse',kind:'sedan' as const,direction:-1 as const,lane:1,progress:0,offset:-15.75,speed:20,color:0,profile:{desiredSpeed:30,acceleration:1,comfortableBraking:2,headway:2,minimumGap:2,emergencyBraking:7},acceleration:0,braking:false};
+  const leader=cruiseLeader(100,-15.75,[{...base,progress:70,speed:12},{...base,progress:110,speed:8},{...base,progress:85,direction:1}],-1);
+  assert.equal(leader?.speed,12);
+  assert.ok(leader!.gap>20&&leader!.gap<30);
+});
