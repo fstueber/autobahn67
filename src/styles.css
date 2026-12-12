@@ -226,6 +226,7 @@ button:disabled { cursor: default; opacity: .65; }
 .navigation-panel svg{display:block;width:100%;height:auto;background:#1b2a30;border:1px solid #53636c;border-radius:6px;margin:6px 0;}
 .navigation-panel svg text{font:11px system-ui,sans-serif;fill:#e5edf0;}
 .nav-road{fill:none;stroke:#a2b0b6;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;}
+.nav-garage-exit{fill:none;stroke:#c18bff;stroke-width:2;stroke-dasharray:3 2;pointer-events:none;}
 .nav-tunnel{fill:none;stroke:#e6d299;stroke-width:2;stroke-dasharray:3 2;pointer-events:none;}
 .nav-motorway{stroke:#77a8df;stroke-width:4;}.nav-scenic{stroke:#8cbb96;}.nav-place{fill:#e6d299;}.nav-position{fill:#fff;stroke:#2689e3;stroke-width:2;}
 .nav-target-main .nav-main,.nav-target-scenic .nav-scenic,.nav-target-motorway .nav-motorway{stroke:#ffd36c;stroke-width:5;}

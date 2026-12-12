@@ -1,3 +1,4 @@
+import { garageExitRoofs } from './garage-exit.ts';
 import { roadX } from './guardrails.ts';
 import { TUNNEL_LEFT, TUNNEL_RIGHT, TUNNEL_ROOF, TUNNEL_WALL, tunnelsNear } from './tunnel.ts';
 import { garagePoint, garagesNear, GARAGE_ENTRY, GARAGE_END, GARAGE_HALF } from './garage.ts';
@@ -36,6 +37,7 @@ export function rainSheltersNear(progress: number): RainShelter[] {
       roofs.push({x:(left+right)/2,progress:(a+b)/2,cos:1,sin:0,halfWidth:(right-left)/2,halfLength:(b-a)/2,top:TUNNEL_ROOF});
     }
   }
+  roofs.push(...garageExitRoofs(progress-40,progress+40));
   return roofs;
 }
 
@@ -43,6 +45,7 @@ export function rainSheltersNear(progress: number): RainShelter[] {
  * Clip the segment against the two rotated horizontal slabs, then test height.
  * A streak crossing the edge is omitted entirely (sub-metre approximation). */
 export function roofBlocksStreak(roof: RainShelter, a: RainPoint, b: RainPoint): boolean {
+  if(Math.min(a.y,b.y)>roof.top)return false;
   const ax = a.x - roof.x, az = roof.progress - a.progress;
   const bx = b.x - roof.x, bz = roof.progress - b.progress;
   const u = roof.cos * ax - roof.sin * az;

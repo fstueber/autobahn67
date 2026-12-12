@@ -1,24 +1,26 @@
-import { OPPOSITE_CENTER, ROAD_HALF, LANE_WIDTH, roadCenter, roadOffset, roadSlope } from './driving.ts';
-import { ruralCenter, ruralRoute, RURAL_FIRST_EXIT, RURAL_INTERVAL, RURAL_RAMP, type RuralRoute } from './rural-road.ts';
+import { EAST_JUNCTION, EAST_COUNTRY, WEST_JUNCTION, RAMP_LENGTH, rampCenter, rampHalf, rampTouchesMotorway } from './ramp-profile.ts';
+import { OPPOSITE_CENTER, ROAD_HALF, roadCenter, roadOffset, roadSlope } from './driving.ts';
+import { ruralCenter, ruralRoute, RURAL_FIRST_EXIT, RURAL_INTERVAL, RURAL_RAMP, RURAL_LENGTH, type RuralRoute } from './rural-road.ts';
 
 /** A grade-separated junction connects the existing east Landstraße to the
  * westbound (opposite) carriageway. All dimensions are metres. */
 export const BRIDGE_HEIGHT = 6;
 export const BRIDGE_HALF = 5;
 export const BRIDGE_THICKNESS = .55;
-export const BRIDGE_WEST = -112;
-export const BRIDGE_RAMP_LENGTH = 360;
-export const EAST_ENTRY_START = 28;
-const EAST_MERGE_CENTER = LANE_WIDTH;
+export const BRIDGE_WEST = WEST_JUNCTION;
+export const WEST_COUNTRY = -185;
+export const COUNTRY_HALF = 4;
+export const EAST_COUNTRY_LENGTH = 200;
+export const BRIDGE_RAMP_LENGTH = RAMP_LENGTH;
+export const EAST_ENTRY_START = 0;
 const OUTER = OPPOSITE_CENTER - ROAD_HALF;
-const ENTRY = OPPOSITE_CENTER-LANE_WIDTH;
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const smooth = (v: number) => { const t = clamp01(v); return t*t*(3-2*t); };
 const worldX = (p: number, o: number) => roadCenter(p) + o*Math.hypot(1,roadSlope(p));
 export interface Interchange { id: number; progress: number; west: number; east: number; highWest: number; highEast: number; exit: number; entry: number }
 export function interchange(r: RuralRoute): Interchange {
   const p = r.exit+RURAL_RAMP;
-  return {id:r.id,progress:p,west:worldX(p,BRIDGE_WEST),east:worldX(p,ruralCenter(p,r)+2),
+  return {id:r.id,progress:p,west:worldX(p,BRIDGE_WEST),east:worldX(p,EAST_JUNCTION),
     highWest:worldX(p,OUTER-8),highEast:worldX(p,ROAD_HALF+12),exit:p+BRIDGE_RAMP_LENGTH,entry:p-BRIDGE_RAMP_LENGTH};
 }
 export function interchanges(from: number, to: number): Interchange[] {
@@ -33,30 +35,51 @@ export function interchangeAt(p:number):Interchange|undefined {
   if(Math.abs(p-(first+id*RURAL_INTERVAL))>BRIDGE_RAMP_LENGTH)return;
   return interchange(ruralRoute(id));
 }
-/** The opposite carriageway has a north exit and south entrance, joined by
- * a two-way connector at the west end of the overpass. */
+/** West exit runs towards decreasing progress; west entry runs away from
+ * the bridge towards decreasing progress. Both are one-way single lanes. */
 export function westBand(p:number,j:Interchange):readonly [number,number]|undefined {
   if(p<j.entry||p>j.exit)return;
-  const t=smooth(Math.min(p-j.entry,j.exit-p)/300), center=ENTRY+(BRIDGE_WEST-ENTRY)*t;
-  const half=2.1+(BRIDGE_HALF-2.1)*t;
-  return [center-half,center+half];
+  const d=BRIDGE_RAMP_LENGTH-Math.abs(p-j.progress),c=rampCenter(d,WEST_JUNCTION,OPPOSITE_CENTER,-1),h=rampHalf(d);
+  return [c-h,c+h];
 }
 export function westOpening(p:number):boolean {
-  const j=interchangeAt(p),b=j&&westBand(p,j);
-  return !!b && b[1]>=OUTER-3.5-.4;
+  const j=interchangeAt(p);return !!j&&rampTouchesMotorway(BRIDGE_RAMP_LENGTH-Math.abs(p-j.progress),WEST_JUNCTION,OPPOSITE_CENTER,-1);
 }
-/** Short on-ramp back to the original carriageway. The existing rural bypass
- * and its distant return ramp remain independent choices. */
+/** Forward entry has its own one-way ramp and 300 m acceleration lane. */
 export function eastEntryBand(p:number,j:Interchange):readonly [number,number]|undefined {
-  const start=j.progress+EAST_ENTRY_START;
-  if(p<start||p>j.exit)return;
-  const r=ruralRoute(j.id),t=smooth((p-start)/(j.exit-start));
-  const center=EAST_MERGE_CENTER+(ruralCenter(p,r)-EAST_MERGE_CENTER)*(1-t);
-  return [center-2.25,center+2.25];
+  if(p<j.progress||p>j.exit)return;
+  const d=j.exit-p,c=rampCenter(d,EAST_JUNCTION),h=rampHalf(d);
+  return [c-h,c+h];
 }
 export function eastOpening(p:number):boolean {
-  const j=interchangeAt(p),b=j&&eastEntryBand(p,j);
-  return !!b&&b[0]<=ROAD_HALF+3.9;
+  const j=interchangeAt(p);return !!j&&p>=j.progress&&rampTouchesMotorway(j.exit-p);
+}
+/** The western Landstraße links adjacent interchanges. The eastern
+ * continuation is the existing rural route beyond the transverse crossing. */
+export function eastCountryBand(p:number,j:Interchange):readonly [number,number]|undefined {
+  const d=p-j.progress;if(d<0||d>EAST_COUNTRY_LENGTH)return;
+  const c=ruralCenter(p,ruralRoute(j.id));
+  return [c-COUNTRY_HALF,c+COUNTRY_HALF];
+}
+/** Continue the eastern Landstraße instead of forcing the driver onto a
+ * one-way motorway entrance. The next transverse junction joins it again. */
+export function eastThroughBand(p:number):readonly [number,number]|undefined {
+  const first=RURAL_FIRST_EXIT+RURAL_LENGTH-RURAL_RAMP-150;
+  const id=Math.floor((p-first)/RURAL_INTERVAL),r=ruralRoute(id);
+  const start=r.merge-RURAL_RAMP-150,end=ruralRoute(id+1).exit+RURAL_RAMP;
+  if(p<start||p>end)return;
+  const c=ruralCenter(start,r)+(EAST_COUNTRY-ruralCenter(start,r))*smooth((p-start)/420);
+  return [c-COUNTRY_HALF,c+COUNTRY_HALF];
+}
+export function crossroadEnds(j:Interchange):readonly [number,number]{
+  return [worldX(j.progress,WEST_COUNTRY-COUNTRY_HALF),worldX(j.progress,EAST_COUNTRY+COUNTRY_HALF+2)];
+}
+export function countryRoad(p:number,offset:number):boolean {
+  if(Math.abs(offset-WEST_COUNTRY)<=COUNTRY_HALF)return true;
+  const east=eastThroughBand(p);if(east&&offset>=east[0]&&offset<=east[1])return true;
+  const j=interchangeAt(p);if(!j)return false;
+  const [l,h]=crossroadEnds(j),x=worldX(p,offset);
+  return Math.abs(p-j.progress)<=BRIDGE_HALF&&(x>=l&&x<=j.west||x>=j.east&&x<=h);
 }
 export function bridgeJunction(p:number,j:Interchange):boolean {
   return Math.abs(p-j.progress)<BRIDGE_HALF+2;
@@ -91,8 +114,12 @@ export function onInterchangeRamp(p:number,offset:number):boolean {
   return [westBand(p,j),eastEntryBand(p,j)].some(b=>!!b&&offset>=b[0]&&offset<=b[1]);
 }
 export function interchangeRecoveryArea(p:number,offset:number):boolean {
+  if(Math.abs(offset-WEST_COUNTRY)<=COUNTRY_HALF+22)return true;
+  const east=eastThroughBand(p);if(east&&offset>=east[0]-22&&offset<=east[1]+22)return true;
   const j=interchangeAt(p);if(!j)return false;
-  return [westBand(p,j),eastEntryBand(p,j)].some(b=>!!b&&offset>=b[0]-22&&offset<=b[1]+22)||bridgeFootprint(p,worldX(p,offset),j,15);
+  const [left,right]=crossroadEnds(j),x=worldX(p,offset);
+  if(Math.abs(p-j.progress)<=20&&x>=left-15&&x<=right+15)return true;
+  return [westBand(p,j),eastEntryBand(p,j),eastCountryBand(p,j)].some(b=>!!b&&offset>=b[0]-22&&offset<=b[1]+22)||bridgeFootprint(p,worldX(p,offset),j,15)||countryRoad(p,offset);
 }
 export function bridgeAllowsHeight(p:number,offset:number,y:number):boolean {
   const j=interchangeAt(p);if(!j)return false;
@@ -101,7 +128,13 @@ export function bridgeAllowsHeight(p:number,offset:number,y:number):boolean {
 }
 /** Keep generated trees and hills clear of the actual road approaches. */
 export function interchangeSceneryClear(p:number,x:number,margin:number):boolean {
+  if(Math.abs(x-worldX(p,WEST_COUNTRY))<=COUNTRY_HALF+margin)return true;
+  const east=eastThroughBand(p);if(east&&x>=worldX(p,east[0])-margin&&x<=worldX(p,east[1])+margin)return true;
   return interchanges(p-margin,p+margin).some(j=>{
+    const [l,h]=crossroadEnds(j);
+    if(Math.abs(p-j.progress)<=BRIDGE_HALF+margin&&x>=l-margin&&x<=h+margin)return true;
+    const country=eastCountryBand(Math.max(j.progress,Math.min(j.progress+EAST_COUNTRY_LENGTH,p)),j);
+    if(country&&p>=j.progress-margin&&p<=j.progress+EAST_COUNTRY_LENGTH+margin&&x>=worldX(p,country[0])-margin&&x<=worldX(p,country[1])+margin)return true;
     if(bridgeFootprint(p,x,j,margin))return true;
     const q=Math.max(j.entry,Math.min(j.exit,p)),b=westBand(q,j)!;
     if(Math.abs(p-q)<=margin && x>=worldX(q,b[0])-margin && x<=worldX(q,b[1])+margin)return true;

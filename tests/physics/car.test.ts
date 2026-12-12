@@ -1,14 +1,15 @@
+import { garageExitLayout, garageExitPath } from "../../src/core/garage-exit.ts";
 import { motorwayTunnel, tunnelChunkIndices } from '../../src/core/tunnel.ts';
 import { villageGarage, garagePoint, garageFloor, garageRamps, rampHeight } from "../../src/core/garage.ts";
-import { interchange, bridgeHeight, bridgeSupports, BRIDGE_HEIGHT } from '../../src/core/interchange.ts';
+import { interchange, bridgeHeight, bridgeSupports, BRIDGE_HEIGHT, westBand, eastEntryBand, WEST_COUNTRY } from '../../src/core/interchange.ts';
 import { serviceArea, STATION_PAIR_MAX_SOLIDS } from '../../src/core/service-area.ts';
 import { junction, serviceSection, stationProgress, stationWorldOffset, oppositeServiceSection } from '../../src/core/road-network.ts';
-import { ruralRoute } from '../../src/core/rural-road.ts';
+import { ruralRoute, ruralCenter } from '../../src/core/rural-road.ts';
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Car, initializePhysics } from '../../src/physics/car.ts';
 import { OPPOSITE_CENTER, LANE_WIDTH, MAX_SPEED, roadCenter, roadOffset, roadSlope, STEP } from '../../src/core/driving.ts';
-import { GUARDRAIL_OFFSETS, GUARDRAIL_MAX_COLLIDERS, guardrailSpans, guardrailWindow, roadX } from '../../src/core/guardrails.ts';
+import { GUARDRAIL_OFFSETS, GUARDRAIL_MAX_COLLIDERS, ROAD_SAMPLE, guardrailSpans, guardrailWindow, roadX } from '../../src/core/guardrails.ts';
 import { Traffic, VEHICLE_LENGTH } from '../../src/traffic/traffic.ts';
 import type { Controls } from '../../src/core/driving.ts';
 
@@ -232,7 +233,14 @@ function stepAndCheckGuardrails(car: Car): void {
 // car is placed inside each rail and given a velocity directed through it.
 test('solid guardrails stop high-speed impacts on all three barriers, including chunk seams', () => {
   for (const [rail, side] of [[GUARDRAIL_OFFSETS[0], -1], [GUARDRAIL_OFFSETS[1], 1], [GUARDRAIL_OFFSETS[2], -1]] as const) {
-    for (const s of [0, 160, 2049, -160]) withCar(car => {
+    // The longer auxiliary lanes in v0.4.26 open the outer rails at
+    // 160 m and 2049 m. Use closed sections, retaining chunk seams and rebasing.
+    for (const s of [0, 480, 4161, -640]) withCar(car => {
+      const index = Math.floor(s / ROAD_SAMPLE);
+      for (let i = index - 3; i <= index + 3; i++) {
+        assert.ok(guardrailSpans(i).some(span => span.left === rail && span.right === rail),
+          `test requires a continuous rail ${rail} at sample ${i}`);
+      }
       const x = roadX(s, rail - side * 4);
       car.body.setTranslation({ x, y: .65, z: -s }, true);
       const heading = -side * Math.PI / 2;
@@ -251,6 +259,26 @@ test('solid guardrails stop high-speed impacts on all three barriers, including 
     });
   }
 });
+
+test('auxiliary lane opening allows crossing the former outer guardrail without contact', () => withCar(car => {
+  const s = 160, rail = GUARDRAIL_OFFSETS[1];
+  const index = Math.floor(s / ROAD_SAMPLE);
+  for (let i = index - 3; i <= index + 3; i++) {
+    assert.ok(!guardrailSpans(i).some(span => span.left === rail && span.right === rail));
+  }
+  car.body.setTranslation({ x: roadX(s, rail - 4), y: .65, z: -s }, true);
+  car.body.setRotation({ x: 0, y: -Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }, true);
+  car.body.setLinvel({ x: MAX_SPEED, y: 0, z: 0 }, true);
+  let crossed = false;
+  for (let i = 0; i < 30 && !crossed; i++) {
+    stepAndCheckGuardrails(car);
+    assert.equal(car.guardrailContact, false);
+    assert.equal(car.collisionTime, 0);
+    assert.equal(car.recoveryCount, 0);
+    crossed = car.body.translation().x > roadX(car.progress, rail) + .05;
+  }
+  assert.ok(crossed, 'the former outer rail must not block the auxiliary lane');
+}));
 
 test('guardrail streaming remains bounded after long travel, reversal and recovery', () => withCar(car => {
   const rural = ruralRoute(0), previous = ruralRoute(-3);
@@ -546,4 +574,43 @@ test('opposite-side fuel bay supports the actual parked-car refuelling transacti
   assert.equal(car.pumpAccess.bay?.id,bay.id);assert.equal(car.pumpAccess.status,'ready');
   car.setPumpOccupancy(b=>b.id===bay.id);assert.equal(car.refuelAtPump(5,bay.id),0);
   car.setPumpOccupancy(()=>false);assert.equal(car.refuelAtPump(5,bay.id),5);
+}));
+
+test('auxiliary lanes and both rural continuations support four grounded wheels without recovery',()=>{
+  const r=ruralRoute(0),j=interchange(r);
+  for(const [p,o] of [[r.exit+160,ruralCenter(r.exit+160,r)],
+    [j.exit-160,(eastEntryBand(j.exit-160,j)![0]+eastEntryBand(j.exit-160,j)![1])/2],
+    [j.entry+160,(westBand(j.entry+160,j)![0]+westBand(j.entry+160,j)![1])/2],
+    [j.exit-160,(westBand(j.exit-160,j)![0]+westBand(j.exit-160,j)![1])/2],
+    [j.progress+200,WEST_COUNTRY],[j.progress+200,ruralCenter(j.progress+200,r)]] as const)withCar(car=>{
+      car.body.setTranslation({x:roadX(p,o),y:.75,z:car.worldOrigin-p},true);
+      car.body.setLinvel({x:0,y:0,z:0},true);advance(car,1);
+      assert.equal(car.recoveryCount,0);assert.equal(car.groundedWheels,4);assert.equal(car.telemetry.offroad,false);
+    });
+});
+
+test('B5 exit mouth supports a continuous drive out of either garage without recovery',()=>{
+  for(const scenic of [false,true])withCar(car=>{
+    const g=villageGarage(ruralRoute(0),scenic),p=garagePoint(g,77,0,garageFloor(5)+.75),yaw=-g.side*Math.PI/2;
+    car.body.setTranslation({x:p.x,y:p.y,z:car.worldOrigin-p.progress},true);
+    car.body.setRotation({x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)},true);
+    car.body.setLinvel({x:0,y:0,z:0},true);advance(car,1,brake);
+    assert.equal(car.groundedWheels,4);assert.equal(car.recoveryCount,0);
+    car.body.setLinvel({x:g.side*4,y:0,z:0},true);advance(car,1.8,neutral);
+    assert.ok((car.body.translation().x-g.x)*g.side>80);
+    assert.equal(car.groundedWheels,4);assert.equal(car.recoveryCount,0);assert.equal(car.facilityContact,false);
+  });
+});
+test('B5 exit suspension remains supported underground, on the ascent and at the surface ramp',()=>withCar(car=>{
+  const r=ruralRoute(0),l=garageExitLayout(r),path=garageExitPath(r,false);
+  for(const s of [l.join+20,l.join+140,l.portal-70,l.portal-10,l.portal+70,l.parallel+100]){
+    const i=path.findIndex(p=>p.progress===s),p=path[i],a=path[i-1],b=path[i+1];
+    const yaw=-Math.atan2(b.x-a.x,b.progress-a.progress);
+    car.body.setTranslation({x:p.x,y:p.y+.75,z:car.worldOrigin-p.progress},true);
+    car.body.setRotation({x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)},true);
+    car.body.setLinvel({x:0,y:0,z:0},true);car.body.setAngvel({x:0,y:0,z:0},true);advance(car,1,brake);
+    assert.equal(car.recoveryCount,0);assert.equal(car.groundedWheels,4);
+    assert.ok(Math.abs(car.body.translation().y-p.y-.65)<.5,`height at ${s}`);
+    assert.equal(car.telemetry.offroad,false);
+  }
 }));

@@ -1,3 +1,5 @@
+import { GarageExitColliders } from './garage-exit-colliders.ts';
+import { garageExitAt } from '../core/garage-exit.ts';
 import { TunnelColliders } from './tunnel-colliders.ts';
 import { tunnelWetnessFactor } from '../core/tunnel.ts';
 import { GarageColliders } from './garage-colliders.ts';
@@ -36,6 +38,7 @@ export class Car {
   private readonly tunnels: TunnelColliders;
   get tunnelColliderCount():number { return this.tunnels.count; }
   private readonly garages: GarageColliders;
+  private readonly garageExits: GarageExitColliders;
   get garageColliderCount():number {return this.garages.count;}
   get bridgeColliderCount():number { return this.bridges.count; }
   facilityContact = false;
@@ -64,6 +67,7 @@ export class Car {
     this.world.timestep = STEP;
     // Ground-level roads share a flat collider; overpasses stream separate decks.
     this.garages = new GarageColliders(this.world);
+    this.garageExits = new GarageExitColliders(this.world);
     this.body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.75, 0)
       .setCcdEnabled(true).setLinearDamping(0).setAngularDamping(0.7).setCanSleep(false));
     this.chassis = this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.88, 0.30, 1.85).setMass(VEHICLE_MASS).setRestitution(0), this.body);
@@ -103,7 +107,7 @@ export class Car {
     if (!initial) this.recoveryCount++;
     this.contactIds = []; this.collisionTime = 0;
     this.guardrailContact = false; this.guardrails.clearContact();
-    this.facilityContact = false; this.facilities.clearContact(); this.bridges.clearContact(); this.tunnels.clearContact(); this.garages.clearContact();
+    this.facilityContact = false; this.facilities.clearContact(); this.bridges.clearContact(); this.tunnels.clearContact(); this.garages.clearContact(); this.garageExits.clearContact();
     this.trafficColliders.sync([], this.origin, this.progress);
     const s = initial ? 0 : this.progress;
     this.guardrails.sync(s, this.origin);
@@ -111,6 +115,7 @@ export class Car {
     this.bridges.sync(s,this.origin);
     this.tunnels.sync(s,this.origin);
     this.garages.sync(s,this.origin);
+    this.garageExits.sync(s,this.origin);
     const slope = roadSlope(s), old=this.body.translation();
     const opposite=!initial&&roadOffset(old.x,s)<OPPOSITE_CENTER/2;
     const heading = -Math.atan(slope)+(opposite?Math.PI:0);
@@ -213,6 +218,7 @@ export class Car {
     this.bridges.sync(this.progress,this.origin);
     this.tunnels.sync(this.progress,this.origin);
     this.garages.sync(this.progress,this.origin);
+    this.garageExits.sync(this.progress,this.origin);
     this.collisionTime = Math.max(0, this.collisionTime - STEP);
     const input = normalizeControls(rawInput);
     // An empty tank disables engine torque, not steering or the service brakes.
@@ -223,7 +229,7 @@ export class Car {
     const speed = Math.hypot(v.x, v.z);
     const offroad = roadSurface(this.progress, roadOffset(p.x, this.progress),p.y) === 'grass';
     const garage=garageAt(this.progress,p.x,p.y);
-    const dryGarage=!!garage&&garageLocal(garage.garage,p.x,this.progress).u>=GARAGE_ENTRY&&p.y<0;
+    const dryGarage=(!!garage&&garageLocal(garage.garage,p.x,this.progress).u>=GARAGE_ENTRY&&p.y<0)||!!garageExitAt(this.progress,p.x,p.y)?.covered;
     const wetnessFactor=tunnelWetnessFactor(this.progress,roadOffset(p.x,this.progress),p.y);
     const weather=dryGarage?weatherProfile(DEFAULT_WEATHER):{
       ...this.weather, grip:1-(1-this.weather.grip)*wetnessFactor,
@@ -260,7 +266,7 @@ export class Car {
     }
     // Suspension rays must not treat the top of a roadside barrier as drivable ground.
     this.wheels.updateVehicle(STEP, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC,
-      undefined, collider => !this.guardrails.contains(collider) && !this.facilities.contains(collider) && !this.bridges.containsBarrier(collider) && !this.garages.containsBarrier(collider) && !this.tunnels.contains(collider));
+      undefined, collider => !this.guardrails.contains(collider) && !this.facilities.contains(collider) && !this.bridges.containsBarrier(collider) && !this.garages.containsBarrier(collider) && !this.garageExits.containsBarrier(collider) && !this.tunnels.contains(collider));
     // Sample immediately before the solver to exclude ordinary propulsion and braking.
     const preImpact = this.body.linvel();
     this.world.step();
@@ -268,8 +274,8 @@ export class Car {
     const rail = this.guardrails.contact(this.chassis);
     this.guardrailContact = rail.entered;
     const station = this.facilities.contact(this.chassis), bridge = this.bridges.contact(this.chassis), garageContact = this.garages.contact(this.chassis);
-    const tunnelContact=this.tunnels.contact(this.chassis);
-    const facility = {touching:station.touching||bridge.touching||garageContact.touching||tunnelContact.touching,entered:station.entered||bridge.entered||garageContact.entered||tunnelContact.entered};
+    const tunnelContact=this.tunnels.contact(this.chassis), exitContact=this.garageExits.contact(this.chassis);
+    const facility = {touching:station.touching||bridge.touching||garageContact.touching||tunnelContact.touching||exitContact.touching,entered:station.entered||bridge.entered||garageContact.entered||tunnelContact.entered||exitContact.entered};
     this.facilityContact = facility.entered;
     if (this.contactIds.length || rail.touching || facility.touching) {
       this.collisionTime = 1.5;
@@ -294,7 +300,7 @@ export class Car {
     this.telemetry = { speed: Math.min(actual, limit) * 3.6, rpm: rpmFor(Math.min(actual, limit)), gear: operation.selector === 'D' ? this.gear : 0, distance: this.distance, steer: this.steer, offroad: roadSurface(this.progress, offset,local.y) === 'grass', fuel: this.fuel.telemetry, operation: this.operation.telemetry, condition: this.condition.telemetry };
     const q = this.body.rotation();
     // Recover from a rollover or extreme excursions, but never steer the car automatically.
-    if (outsideRecoveryBounds(this.progress, offset) || (local.y < -2 && !garageAt(this.progress,local.x,local.y)) || (local.y > 4 && !bridgeAllowsHeight(this.progress,offset,local.y)) || 1 - 2 * (q.x * q.x + q.z * q.z) < 0.2) { this.reset(); return; }
+    if (outsideRecoveryBounds(this.progress, offset) || (local.y < -2 && !garageAt(this.progress,local.x,local.y)&&!garageExitAt(this.progress,local.x,local.y)) || (local.y > 4 && !bridgeAllowsHeight(this.progress,offset,local.y)) || 1 - 2 * (q.x * q.x + q.z * q.z) < 0.2) { this.reset(); return; }
     if (Math.abs(local.z) > 2048) {
       this.origin -= local.z;
       this.body.setTranslation({ x: local.x, y: local.y, z: 0 }, true);
@@ -303,6 +309,7 @@ export class Car {
       this.bridges.sync(this.progress,this.origin);
       this.tunnels.sync(this.progress,this.origin);
       this.garages.sync(this.progress,this.origin);
+      this.garageExits.sync(this.progress,this.origin);
     }
   }
   /** Releases WASM allocations; headless tests construct independent worlds. */

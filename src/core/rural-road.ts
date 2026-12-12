@@ -1,12 +1,12 @@
-import { ROAD_HALF, SHOULDER_WIDTH, roadCenter, roadSlope } from './driving.ts';
+import { EAST_JUNCTION, EAST_COUNTRY, RAMP_LENGTH, rampCenter, rampHalf, rampTouchesMotorway, rampSmooth } from './ramp-profile.ts';
+import { LANE_WIDTH, roadCenter, roadSlope } from './driving.ts';
 
 // A bypass between successive service-area junctions, in the same streamed world.
 export const RURAL_INTERVAL = 4800;
 export const RURAL_FIRST_EXIT = 1800;
 export const RURAL_LENGTH = 3400;
-export const RURAL_RAMP = 480;
+export const RURAL_RAMP = RAMP_LENGTH;
 export const RURAL_HALF = 4;
-const ENTRY = ROAD_HALF + SHOULDER_WIDTH / 2;
 const clamp01 = (n:number) => Math.max(0,Math.min(1,n));
 const smooth = (n:number) => { const t=clamp01(n); return t*t*t*(10+t*(-15+6*t)); };
 export interface RuralRoute {id:number; exit:number; merge:number; village:number; roundabout?:number; signal?:number}
@@ -28,18 +28,22 @@ export function ruralRoutes(from:number,to:number):RuralRoute[] {
   return out;
 }
 export function ruralCenter(p:number,r:RuralRoute):number {
-  const d=p-r.exit, t=smooth(Math.min(d,r.merge-p)/RURAL_RAMP);
+  const d=p-r.exit, distance=Math.min(d,r.merge-p);
+  if(d<RURAL_RAMP || r.merge-p<=RURAL_RAMP)return rampCenter(distance,EAST_JUNCTION);
   const wave=150+22*Math.sin((d-RURAL_RAMP)*Math.PI*2/1500);
   // Fade curvature around the roundabout to create a clear central island.
   const bend=r.roundabout===undefined?1:smooth(Math.abs(p-r.roundabout)/65);
   const center=r.roundabout===undefined?wave: (150+22*Math.sin((r.roundabout-r.exit-RURAL_RAMP)*Math.PI*2/1500))*(1-bend)+wave*bend;
-  return ENTRY+(center-ENTRY)*t;
+  const anchor=d<RURAL_RAMP+200?EAST_COUNTRY:EAST_JUNCTION;
+  return anchor+(center-anchor)*rampSmooth((distance-RURAL_RAMP)/200);
 }
 export function ruralHalf(p:number,r:RuralRoute):number {
-  const base=SHOULDER_WIDTH/2+(RURAL_HALF-SHOULDER_WIDTH/2)*smooth(Math.min(p-r.exit,r.merge-p)/RURAL_RAMP);
+  const distance=Math.min(p-r.exit,r.merge-p);
+  if(p-r.exit<RURAL_RAMP || r.merge-p<=RURAL_RAMP)return rampHalf(distance);
+  const base=RURAL_HALF+(rampHalf(RURAL_RAMP)-RURAL_HALF)*(1-smooth((distance-RURAL_RAMP)/24));
   // Widen the existing road at the grade-separated junction for vehicles
   // making a perpendicular turn into or out of the bridge.
-  return base+1.25*smooth((24-Math.abs(p-r.exit-RURAL_RAMP))/12);
+  return base;
 }
 /** A two-way alternate route, diverging before the village and reconnecting after it. */
 export const SCENIC_HALF = 3.5;
@@ -111,10 +115,10 @@ export function ruralPaved(p:number,offset:number):boolean {
 
 }
 export function ruralOpening(p:number):boolean {
-  const r=ruralAt(p);return !!r&&Math.min(p-r.exit,r.merge-p)<120;
+  const r=ruralAt(p);return !!r&&rampTouchesMotorway(Math.min(p-r.exit,r.merge-p));
 }
 export function ruralSpeedLimit(p:number,r:RuralRoute):30|50|60|100 {
-  return r.roundabout!==undefined&&Math.abs(p-r.roundabout)<65?30:Math.abs(p-r.village)<200?50:Math.min(p-r.exit,r.merge-p)<RURAL_RAMP?60:100;
+  return Math.abs(p-r.exit-RURAL_RAMP)<55?30:r.roundabout!==undefined&&Math.abs(p-r.roundabout)<65?30:Math.abs(p-r.village)<200?50:Math.min(p-r.exit,r.merge-p)<RURAL_RAMP?60:100;
 }
 export type SignalPhase='green'|'amber'|'red'|'red-amber';
 /** Main-road signal phase, shared by both directions of the Landstraße. */
@@ -167,14 +171,50 @@ export function ruralBoxes(r:RuralRoute):RuralBox[] {
   return result;
 }
 
-/** Forward traffic leaves/joins the right motorway lane smoothly. The rural
- * carriageway is two-way, but this first network only links forward motorway traffic. */
-export function ruralDrivingOffset(p:number,r:RuralRoute):number {
-  const distance=Math.min(p-r.exit,r.merge-p), blend=smooth(distance/100);
+/** Forward traffic leaves the motorway using the auxiliary lane. At the
+ * interchange it turns right onto the crossroad, then left onto the actual
+ * two-way Landstraße. A small monotonic progress span represents the transverse
+ * segment so the existing streamed traffic system can retain its vehicle IDs. */
+export const CROSSING_START = -10;
+export const CROSSING_END = 7;
+function ordinaryDrivingOffset(p:number,r:RuralRoute):number {
+  const distance=Math.min(p-r.exit,r.merge-p), blend=smooth(distance/60);
   const delta=r.roundabout===undefined?Infinity:Math.abs(p-r.roundabout);
   const ring=delta<22?11.6*Math.cos(delta*Math.PI/44)**2:0;
-  const lane=ruralCenter(p,r)+Math.min(1.9,ruralHalf(p,r)*.45)+ring;
-  return 3.75+(lane-3.75)*blend;
+  const lane=ruralCenter(p,r)+Math.min(1.9,ruralHalf(p,r)*.45)*smooth((distance-RURAL_RAMP)/24)+ring;
+  return LANE_WIDTH+(lane-LANE_WIDTH)*blend;
+}
+export function ruralDrivingOffset(p:number,r:RuralRoute):number {
+  const j=r.exit+RURAL_RAMP,d=p-j;
+  if(d<=CROSSING_START||d>=CROSSING_END)return ordinaryDrivingOffset(p,r);
+  const x0=ruralWorldX(j+CROSSING_START,ordinaryDrivingOffset(j+CROSSING_START,r));
+  const x1=ruralWorldX(j+CROSSING_END,ordinaryDrivingOffset(j+CROSSING_END,r));
+  const R=8;
+  let x:number;
+  if(d<=-2)x=x0+R-Math.sqrt(Math.max(0,R*R-(d+10)**2));
+  else if(d<=-1)x=x0+R+(x1-x0-2*R)*(d+2);
+  else x=x1-R+Math.sqrt(Math.max(0,R*R-(d-7)**2));
+  return (x-roadCenter(p))/Math.hypot(1,roadSlope(p));
+}
+/** Convert travelled metres to progress across the two quarter-circle
+ * turns and the near-transverse straight. Analytical inversion avoids speed
+ * spikes at the vertical tangents of the arcs. */
+export function advanceRuralProgress(p:number,distance:number,r:RuralRoute):number {
+  if(distance<=0)return p;
+  const j=r.exit+RURAL_RAMP,start=j+CROSSING_START,end=j+CROSSING_END;
+  if(p>=end||p+distance<=start)return p+distance;
+  if(p<start){distance-=start-p;p=start;}
+  const R=8,arc=R*Math.PI/2;
+  const x0=ruralWorldX(start,ordinaryDrivingOffset(start,r));
+  const x1=ruralWorldX(end,ordinaryDrivingOffset(end,r));
+  const straight=Math.hypot(x1-x0-2*R,1),d=p-j;
+  const position=d<=-2?R*Math.asin(clamp01((d+10)/R)):
+    d<=-1?arc+straight*(d+2):arc+straight+R*Math.acos(clamp01((7-d)/R));
+  const target=position+distance,total=2*arc+straight;
+  if(target>=total)return end+target-total;
+  if(target<=arc)return j-10+R*Math.sin(target/R);
+  if(target<=arc+straight)return j-2+(target-arc)/straight;
+  return j+7-R*Math.cos((target-arc-straight)/R);
 }
 
 /** Local traffic stays on the full-width two-way section, away from motorway ramps. */

@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BRIDGE_HALF, BRIDGE_HEIGHT, BRIDGE_THICKNESS, BRIDGE_RAMP_LENGTH, EAST_ENTRY_START, bridgeHeight, bridgeMesh, bridgeSupports, bridgeAllowsHeight, bridgeFootprint, bridgeMapOffset, deckSamples, eastEntryBand, eastOpening, interchange, interchangeAt, interchanges, onBridge, westBand, westOpening, interchangeSceneryClear } from '../src/core/interchange.ts';
+import { BRIDGE_HALF, BRIDGE_HEIGHT, BRIDGE_THICKNESS, BRIDGE_RAMP_LENGTH, EAST_ENTRY_START, bridgeHeight, bridgeMesh, bridgeSupports, bridgeAllowsHeight, bridgeFootprint, bridgeMapOffset, deckSamples, eastEntryBand, eastOpening, interchange, interchangeAt, interchanges, onBridge, westBand, westOpening, interchangeSceneryClear, WEST_COUNTRY, crossroadEnds } from '../src/core/interchange.ts';
 import { OPPOSITE_CENTER, LANE_WIDTH, ROAD_HALF, roadOffset } from '../src/core/driving.ts';
 import { roadX, guardrailSpans, GUARDRAIL_OFFSETS, ROAD_SAMPLE, GUARDRAIL_MAX_COLLIDERS, guardrailWindow } from '../src/core/guardrails.ts';
 import { roadSurface, outsideRecoveryBounds } from '../src/core/road-network.ts';
-import { ruralRoute, ruralCenter, ruralDrivingOffset } from '../src/core/rural-road.ts';
+import { ruralRoute, ruralCenter, ruralDrivingOffset, ruralBands, advanceRuralProgress, ruralWorldX } from '../src/core/rural-road.ts';
 import { interchangeSigns, mapPath, mapPoint } from '../src/core/navigation.ts';
 import { rainSheltered, rainSheltersNear } from '../src/core/rain-shelter.ts';
 import { speedLimitAt } from '../src/core/regulations.ts';
@@ -17,12 +17,12 @@ test('interchanges repeat deterministically and connect the existing Landstraße
     assert.deepEqual(interchangeAt(j.progress),j);assert.deepEqual(interchanges(j.entry,j.exit),[j]);
     assert.equal(interchangeAt(j.entry-1),undefined);assert.equal(interchangeAt(j.exit+1),undefined);
     assert.equal(j.progress,r.exit+480);assert.equal(j.exit-j.progress,BRIDGE_RAMP_LENGTH);
-    near(mid(westBand(j.entry,j)!),OPPOSITE_CENTER-LANE_WIDTH);near(mid(westBand(j.exit,j)!),OPPOSITE_CENTER-LANE_WIDTH);
-    near(mid(eastEntryBand(j.progress+EAST_ENTRY_START,j)!),ruralCenter(j.progress+EAST_ENTRY_START,r));
-    near(mid(eastEntryBand(j.exit,j)!),LANE_WIDTH);
+    near(mid(westBand(j.entry,j)!),OPPOSITE_CENTER-ROAD_HALF);near(mid(westBand(j.exit,j)!),OPPOSITE_CENTER-ROAD_HALF);
+    near(mid(eastEntryBand(j.progress+EAST_ENTRY_START,j)!),104);
+    near(mid(eastEntryBand(j.exit,j)!),ROAD_HALF);
     near(roadX(j.progress,mid(westBand(j.progress,j)!)),j.west);
-    near(roadX(j.progress,ruralCenter(j.progress,r)+2),j.east);
-    assert.equal(roadSurface(j.progress,ruralDrivingOffset(j.progress,r)),'rural');
+    near(roadX(j.progress,104),j.east);
+    assert.equal(roadSurface(j.progress,ruralCenter(j.progress,r)),'rural');
   }
 });
 test('ramp centreline footprints stay on connected pavement and within recovery bounds',()=>{
@@ -120,7 +120,7 @@ test('bridge shields motorway traffic from rain without sheltering drivers on th
   }
   assert.ok(interchangeSceneryClear(j.progress,j.west,8));
   assert.ok(interchangeSceneryClear(j.progress,j.east,8));
-  assert.ok(!interchangeSceneryClear(j.progress,j.east+100,8));
+  assert.ok(!interchangeSceneryClear(j.progress,j.east+140,8));
 });
 test('direction signs and map paths use deterministic interchange geometry across all chunks',()=>{
   for(let id=-10;id<=10;id++){
@@ -155,5 +155,52 @@ test('a transverse overpass is connected by navigable 90-degree turns at both mo
         assert.notEqual(roadSurface(q,roadOffset(x,q),h+.65),'grass',`${id} turn ${i} at ${x}, ${q}`);
       }
     }
+  }
+});
+
+test('all four ramps have a full-width 300 m auxiliary section before separating, on the correct side',()=>{
+  const r=ruralRoute(0),j=interchange(r);
+  for(const d of [60,100,200,300]){
+    const eastExit=ruralBands(r.exit+d,r),eastEntry=eastEntryBand(j.exit-d,j)!;
+    near((eastExit[0][0]+eastExit[1][1])/2,ROAD_HALF+LANE_WIDTH/2);
+    near(eastExit[1][1]-eastExit[0][0],LANE_WIDTH);
+    near(mid(eastEntry),ROAD_HALF+LANE_WIDTH/2);near(eastEntry[1]-eastEntry[0],LANE_WIDTH);
+    for(const p of [j.entry+d,j.exit-d]){
+      const b=westBand(p,j)!;near(mid(b),OPPOSITE_CENTER-ROAD_HALF-LANE_WIDTH/2);near(b[1]-b[0],LANE_WIDTH);
+    }
+  }
+  for(const p of [j.entry+400,j.exit-400])assert.ok(mid(westBand(p,j)!)<OPPOSITE_CENTER-ROAD_HALF-20);
+  assert.ok(mid(eastEntryBand(j.exit-400,j)!)>ROAD_HALF+20);
+});
+
+test('through Landstraße continues from the bridge to both rural networks without crossing motorway at grade',()=>{
+  for(let id=-10;id<=10;id++){
+    const r=ruralRoute(id),j=interchange(r),[left,right]=crossroadEnds(j);
+    for(let x=left+.5;x<right-.5;x+=1)for(const dz of [-2.5,2.5]){
+      const p=j.progress+dz,offset=roadOffset(x,p),h=bridgeHeight(j,x);
+      assert.notEqual(roadSurface(p,offset,h+.65),'grass');assert.equal(outsideRecoveryBounds(p,offset),false);
+    }
+    for(let p=j.progress;p<=j.progress+4800;p+=20){assert.equal(roadSurface(p,WEST_COUNTRY),'interchange');assert.equal(outsideRecoveryBounds(p,WEST_COUNTRY),false);}
+    for(let p=j.progress+8;p<=j.progress+220;p+=2)assert.equal(roadSurface(p,ruralCenter(p,r)),'rural');
+  }
+});
+
+test('forward AI turns onto the crossroad with bounded world speed and a paved swept footprint',()=>{
+  for(let id=-10;id<=10;id++){
+    const r=ruralRoute(id),j=interchange(r),start=j.progress-10,end=j.progress+7;
+    let p=start,total=0;
+    for(let i=0;p<end&&i<1600;i++){
+      const next=Math.min(end,advanceRuralProgress(p,.1,r));
+      const x=ruralWorldX(p,ruralDrivingOffset(p,r)),nx=ruralWorldX(next,ruralDrivingOffset(next,r));
+      const distance=Math.hypot(nx-x,next-p);assert.ok(distance<.22);assert.ok(next>p);total+=distance;
+      const dx=ruralWorldX(p+.005,ruralDrivingOffset(p+.005,r))-ruralWorldX(p-.005,ruralDrivingOffset(p-.005,r));
+      const norm=Math.hypot(dx,.01),ux=dx/norm,up=.01/norm;
+      for(const side of [-.9,.9])for(const forward of [-2.25,2.25]){
+        const q=p+up*forward-ux*side,xx=x+ux*forward+up*side;
+        assert.notEqual(roadSurface(q,roadOffset(xx,q)),'grass');
+      }
+      p=next;
+    }
+    assert.equal(p,end);assert.ok(total>80&&total<120);
   }
 });

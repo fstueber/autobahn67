@@ -1,33 +1,38 @@
 # Autobahn interchanges and bridges
 
-Version 0.4.20 extends every existing Landstraße exit into a grade-separated motorway junction. Both motorway carriageways are connected without a loading screen or teleport.
+Version 0.4.26 rebuilds the grade-separated connections introduced in 0.4.20 as diamond interchanges. A continuous two-way Landstraße crosses the motorway and connects two separate ramp junctions. Four one-way ramps allow access to and from both carriageways. The existing rural bypass remains connected on the eastern side; the western country road continues to successive interchanges.
 
 ## First interchange
 
+Global progress increases in the original motorway driving direction and decreases on the opposite carriageway.
+
 | Connection | Global progress |
 | --- | ---: |
-| Original forward exit | 1,800 m |
-| Opposite-carriageway entrance (towards decreasing progress) | 1,920 m |
-| Overpass and Landstraße junction | 2,280 m |
-| Direct forward entrance and opposite-carriageway exit | 2,640 m |
-| Existing distant forward entrance via the rural loop | 5,200 m |
+| Forward exit taper begins / opposite entrance merges | 1,800 m |
+| Forward exit bends away / opposite entrance becomes parallel | 2,100 m |
+| Crossroad and bridge | 2,280 m |
+| Forward entrance becomes parallel / opposite exit bends away | 2,460 m |
+| Forward entrance merges / opposite exit taper begins | 2,760 m |
+| Distant forward entrance via the rural bypass | 5,200 m |
 
 The pattern repeats every 4,800 m, including negative world coordinates.
 
-From the starting motorway direction, take the signed Landstraße exit at 1.8 km. Follow the ramp to the junction, turn left onto the bridge following **Autobahn / Gegenrichtung**, cross the motorway, turn left at the other end and follow the entrance ramp. The vehicle then joins the opposite carriageway in its correct direction, with traffic moving towards decreasing global progress.
+To change direction from the original carriageway, leave at 1.8 km, follow the single-lane exit, yield at the eastern junction, turn left across the bridge, and turn left again at the western junction to join the opposite carriageway. To continue in the original direction, use the direct entrance on the other side of the eastern junction. To visit the villages, follow the crossroad away from the bridge and turn onto the rural route. From the opposite carriageway, the procedure is mirrored. The western country road connects successive interchanges and remains drivable in both directions. The player controls all steering and speed.
 
-Coming from the opposite direction, take the signed exit at 2.64 km, turn left onto the bridge and cross back over the motorway. At the Landstraße junction turn left and follow the short forward entrance, or continue through the named villages and scenic route to the original distant entrance. The two directions have distinct lanes and separate physical ramp openings. Stop and yield at merging points and junctions; the player controls all steering and speed.
+## Geometry and markings
 
-## Geometry and collision
+Each auxiliary section is 300 m long, including a 60 m taper and 240 m at full width. The single-lane ramps are 3.75 m wide outside the taper, with local widening at their junctions for turning clearance. Curved connectors extend a further 180 m in global progress. Separate lane edge markings, dashed auxiliary-lane boundaries, direction arrows, yield lines, yield signs and no-entry signs distinguish the ramps from the main carriageways and country road.
 
-The bridge has a ten-metre-wide paved deck, a maximum road height of six metres, and a 0.55 m slab providing 5.45 m of central vertical clearance. Smooth approaches lead from ground level to the central span. Concrete supports sit outside both motorway carriageways. Shared sampled meshes create the visible deck and its Rapier triangle-mesh collision surface. Parapets and supports are separate solid colliders, excluded from wheel raycasts. The existing flat ground and motorway barriers remain below the bridge. Only the affected outer barriers are interrupted at entrance/exit ramps.
+The bridge has a ten-metre-wide paved deck, a maximum road height of six metres, and a 0.55 m slab providing 5.45 m of central vertical clearance. Smooth approaches lead from ground level to the central span. Concrete supports sit outside both motorway carriageways. Shared sampled meshes create the visible deck and its Rapier triangle-mesh collision surface. Parapets and supports are separate solid colliders, excluded from wheel raycasts. The existing flat ground and motorway barriers remain below the bridge. Only the affected outer barriers are interrupted at entrance/exit ramps. The continuous western country road is eight metres wide.
 
-Bridge colliders are streamed within 100 m of the bridge's longitudinal position, and are translated with the existing floating origin. The car's actual elevation is used for surface classification, recovery, enforcement and traffic interactions. Rain is sheltered below the central span, but not on top of it. Ground-level wet-road grip remains unchanged. The road and traffic viewing windows are reversed when the car turns to face the opposite carriageway, without replacing nearby AI vehicles. Cruise control and adaptive cruise recognize the opposite direction. Recovery on the opposite motorway preserves that carriageway.
+Bridge colliders are streamed within the existing local collision window and are translated with the floating origin. The car's actual elevation is used for surface classification, recovery, enforcement and traffic interactions. Rain is sheltered below the central span, but not on top of it. Ground-level wet-road grip remains unchanged. Direction-aware world streaming, cruise assistance and recovery remain supported.
 
-## Navigation
+## Navigation and traffic
 
-Open **More → Navigation map** to see both carriageways, the crossing, direct ramps and the existing rural network. Directional signs show the way to the villages and motorway connections. The overpass has a 30 km/h gameplay advisory limit; ramps have 60 km/h limits until joining their motorway or rural road. The minimal cockpit is unchanged.
+Open **More → Navigation map** to see both carriageways, the crossing, direct ramps and rural roads. Directional signs show the way to villages and motorway connections. Gameplay guidance is 30 km/h near the bridge junctions, 60 km/h on ramps and 100 km/h on open country roads. These dimensions and speeds are gameplay design choices, not a road-engineering specification.
 
-## Current limitations
+Existing forward rural AI uses the new eastern exit, turns onto the crossroad and then onto the rural route; its movement around the turns is measured in world-space distance. The distant rural return also uses the new auxiliary-lane profile. The bridge, western road and other direct ramps are currently player-driven. Full AI junction routing and intersection conflict coordination are not implemented. Service-area ramp layouts are unchanged. The new Rapier regression tests must be exercised with the installed dependencies.
 
-AI traffic continues to use the original motorway, rural and service-area routes. The new bridge and direct ramps are initially player-driven; there is no AI bridge routing, signalized interchange or automatic turn-by-turn navigation. Existing service stations, motorway speed camera zones and scheduled breakdown incidents remain primarily associated with the original forward carriageway. The mesh and collision integration must be exercised with the installed Three.js and Rapier packages on the target device.
+## Continuous eastern Landstraße (0.4.27)
+
+Before the original distant motorway entrance, the main rural road now branches into a two-way continuation. It connects to the transverse Landstraße at the next interchange; the original motorway entry remains available. Both the western and eastern country roads are therefore continuous. Procedural hills and trees are checked against the full footprint of motorway, rural, scenic, interchange, garage and service-road geometry, and are relocated or omitted if obstructing a road.

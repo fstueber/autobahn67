@@ -1,3 +1,4 @@
+import { garageExitAt, garageExitLamps } from '../core/garage-exit.ts';
 import { OPPOSITE_CENTER } from '../core/driving.ts';
 import { roadX } from '../core/guardrails.ts';
 import { tunnelAtWorld, tunnelsNear, tunnelWetnessFactor, TUNNEL_CLEARANCE, TUNNEL_LAMP_SPACING } from '../core/tunnel.ts';
@@ -106,7 +107,8 @@ export class DrivingScene {
     const roofs = rainSheltersNear(eyeProgress);
     const garage=garageAt(car.progress,p.x,p.y);
     const local=garage&&garageLocal(garage.garage,p.x,car.progress);
-    const indoors=!!garage&&!!local&&local.u>=GARAGE_ENTRY&&p.y<0;
+    const exit=garageExitAt(car.progress,p.x,p.y);
+    const indoors=!!garage&&!!local&&local.u>=GARAGE_ENTRY&&p.y<0||!!exit?.covered;
     const bore=tunnelAtWorld(eyeProgress,this.camera.position.x,this.camera.position.y);
     const shade=bore?1-tunnelWetnessFactor(eyeProgress,roadOffset(this.camera.position.x,eyeProgress),this.camera.position.y):0;
     this.sun.intensity=indoors?0:this.weather.sunlight*(1-shade);
@@ -121,9 +123,14 @@ export class DrivingScene {
       light.visible=!!tunnel&&!indoors&&p>=tunnel.start&&p<tunnel.end;
       if(light.visible)light.position.set(roadX(p,i%2===0?0:OPPOSITE_CENTER),TUNNEL_CLEARANCE-.25,car.worldOrigin-p);
     }
+    const exitLamps=exit?.covered?garageExitLamps(eyeProgress-30,eyeProgress+30).sort((a,b)=>Math.hypot(a.x-p.x,a.progress-eyeProgress)-Math.hypot(b.x-p.x,b.progress-eyeProgress)).slice(0,4):[];
     for(const [i,light] of this.garageLights.entries()){
       light.visible=indoors;
-      if(garage&&local&&indoors){
+      light.color.setHex(0xe4f6ff);light.intensity=95;
+      if(exit?.covered){
+        const lamp=exitLamps[i];light.visible=!!lamp;
+        if(lamp){light.position.set(lamp.x,lamp.y,car.worldOrigin-lamp.progress);light.color.setHex(lamp.color);light.intensity=125+25*Math.sin(this.traffic.time*.75+i*.8);}
+      }else if(garage&&local&&indoors){
         const u=Math.max(32,Math.min(78,Math.round(local.u/8)*8+(i<2?-4:4)));
         const v=garage.ramp?local.v+(i%2===0?-2:2):i%2===0?-6.5:6.5;
         const lamp=garagePoint(garage.garage,u,v,garage.floor+3.1);

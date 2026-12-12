@@ -61,7 +61,8 @@ export function addGarageModels(group:THREE.Group,g:Garage,origin:number):void {
   }
   for(let l=1;l<=GARAGE_LEVELS;l++){
     const y=garageFloor(l),color=GARAGE_COLORS[l-1];
-    sign(group,g,origin,GARAGE_END-.04,0,y+2.25,`B${l}  ${GARAGE_COLOR_NAMES[l-1]}`,color,-g.side*Math.PI/2);
+    if(l===5){sign(group,g,origin,GARAGE_END-.08,5.6,y+2.3,'AUTOBAHN  →',0x14568f,-g.side*Math.PI/2,1.05);sign(group,g,origin,GARAGE_END-.08,-5.6,y+2.3,'AUTOBAHN  ←',0x14568f,-g.side*Math.PI/2,1.05);}
+    else sign(group,g,origin,GARAGE_END-.04,0,y+2.25,`B${l}  ${GARAGE_COLOR_NAMES[l-1]}`,color,-g.side*Math.PI/2);
     sign(group,g,origin,GARAGE_ENTRY+.04,l===1?7:0,y+2.25,l===1?'B1  /  AUSFAHRT':`B${l}  /  PARKEN`,color,g.side*Math.PI/2);
     for(const row of [-1,1]){
       const p=garagePoint(g,55.2,row*9.85,y+.03),reverse=g.side*row===1;

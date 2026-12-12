@@ -1,5 +1,6 @@
+import { garageExitAtOffset, garageExitRecovery } from './garage-exit.ts';
 import { garageAtOffset, garageRecoveryArea, garageApproachAtOffset } from './garage.ts';
-import { onBridge, onInterchangeRamp, interchangeRecoveryArea } from './interchange.ts';
+import { onBridge, onInterchangeRamp, interchangeRecoveryArea, countryRoad } from './interchange.ts';
 import { ruralAt, ruralBands, ruralPaved, ruralCenter, scenicBand, VILLAGE_SIDE_REACH } from './rural-road.ts';
 import { ROAD_HALF, SHOULDER_WIDTH, OPPOSITE_CENTER } from './driving.ts';
 
@@ -61,7 +62,7 @@ export function isForecourt(progress: number, offset: number): boolean {
 /** Recovery must not teleport a driver legitimately using the wider forecourt. */
 export function outsideRecoveryBounds(progress: number, offset: number): boolean {
   if (offset < OPPOSITE_CENTER && oppositeServiceSection(progress) && offset >= oppositeOuterRailOffset(progress)-5) return false;
-  if (garageRecoveryArea(progress,offset) || interchangeRecoveryArea(progress, offset)) return false;
+  if (garageExitRecovery(progress,offset) || garageRecoveryArea(progress,offset) || interchangeRecoveryArea(progress, offset)) return false;
   const rural = ruralAt(progress);
   if (rural) { const scenic=scenicBand(progress,rural); if(scenic&&offset>=scenic[0]-22&&offset<=scenic[1]+22)return false; const [left,right]=ruralBands(progress,rural); if(offset>=left[0]-22&&offset<=right[1]+22)return false; if(Math.abs(progress-rural.village)<=12&&Math.abs(offset-ruralCenter(progress,rural))<=VILLAGE_SIDE_REACH+8)return false; }
   return offset < -45 || offset > Math.max(45, outerRailOffset(progress) + 5);
@@ -70,14 +71,18 @@ export function outsideRecoveryBounds(progress: number, offset: number): boolean
  * other carriageway. Grass between the separated roads is not paved. */
 export function roadSurface(progress: number, offset: number, height = .65): 'motorway' | 'opposite' | 'service' | 'rural' | 'interchange' | 'garage' | 'grass' {
   if (garageAtOffset(progress,offset,height)) return 'garage';
+  const exit=garageExitAtOffset(progress,offset,height);
+  if(exit&&!exit.surface)return 'garage';
   if (height > 1.3 && onBridge(progress, offset, height)) return 'interchange';
   if (offset >= -ROAD_HALF - 1 && offset <= ROAD_HALF + SHOULDER_WIDTH) return 'motorway';
-  if (offset >= OPPOSITE_CENTER - ROAD_HALF - 1 && offset <= OPPOSITE_CENTER + ROAD_HALF + 3) return 'opposite';
+  if (offset >= OPPOSITE_CENTER - ROAD_HALF - 3 && offset <= OPPOSITE_CENTER + ROAD_HALF + 1) return 'opposite';
   const section = serviceSection(progress);
   if (section && offset >= section.left && offset <= servicePavedRight(progress)!) return 'service';
   const opposite = oppositeServiceSection(progress);
   if (opposite && offset >= oppositeServicePavedLeft(progress)! && offset <= opposite.right) return 'service';
+  if(exit?.surface)return 'interchange';
   if (ruralPaved(progress,offset) || garageApproachAtOffset(progress,offset)) return 'rural';
+  if (countryRoad(progress,offset)) return 'interchange';
   if (onInterchangeRamp(progress, offset) || onBridge(progress, offset, height)) return 'interchange';
   return 'grass';
 }

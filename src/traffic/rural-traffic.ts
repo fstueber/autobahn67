@@ -1,5 +1,5 @@
 import { STEP, LANE_WIDTH } from '../core/driving.ts';
-import { ruralAt, ruralCenter, ruralDrivingOffset, ruralLocalOffset, ruralSpeedLimit, ruralSignalPhase, ruralSignalStops, ruralWorldX, RURAL_LOCAL_MARGIN, type RuralRoute } from '../core/rural-road.ts';
+import { ruralAt, advanceRuralProgress, ruralCenter, ruralDrivingOffset, ruralLocalOffset, ruralSpeedLimit, ruralSignalPhase, ruralSignalStops, ruralWorldX, RURAL_LOCAL_MARGIN, type RuralRoute } from '../core/rural-road.ts';
 import { advanceDriver, driverAcceleration, weatherDriver, type Leader, type DriverProfile } from './driver.ts';
 import { VEHICLE_LENGTH, VEHICLE_WIDTH } from './vehicle-types.ts';
 import type { TrafficVehicle, TrafficPlayer } from './traffic.ts';
@@ -83,7 +83,7 @@ export class RuralTraffic {
       if(!visit.local&&!visit.merging){const gap=gate-p;if(gap>=0)add(gap+profile.minimumGap,0,profile.minimumGap);}
       visit.yieldTime=Math.max(0,visit.yieldTime-STEP);
       const acc=visit.yieldTime>0?-profile.emergencyBraking:driverAcceleration(profile,car.speed,leader),motion=advanceDriver(car.speed,acc);
-      const distance=Math.max(0,Math.min(motion.distance,maxDistance,d*(end-p))),next=p+d*distance;
+      const distance=Math.max(0,Math.min(motion.distance,maxDistance,d*(end-p))),next=d===1&&!visit.local?Math.min(end,advanceRuralProgress(p,distance,route)):p+d*distance;
       const speed=distance<motion.distance?Math.min(motion.speed,distance/STEP):motion.speed;
       visit.car={...car,progress:next,offset:path(next,route,d),speed,poseYaw:poseYaw(next,route,d),acceleration:(speed-car.speed)/STEP,braking:speed<car.speed-.01||speed<.2};
       if(d*(end-next)<=1e-6){if(visit.local)retired.add(car.id);else merged.push({...visit.car,poseYaw:undefined,offset:LANE_WIDTH,cooldown:5});}

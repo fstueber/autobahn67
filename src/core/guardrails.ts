@@ -1,3 +1,4 @@
+import { garageExitOpening } from './garage-exit.ts';
 import { westOpening, eastOpening } from './interchange.ts';
 import { ruralOpening } from './rural-road.ts';
 import { outerRailOffset, separatedAt, serviceSection, oppositeOuterRailOffset, oppositeSeparatedAt, oppositeServiceSection } from './road-network.ts';
@@ -24,7 +25,7 @@ export function guardrailSpans(index: number): RailSpan[] {
   const [median, main, opposite] = GUARDRAIL_OFFSETS;
   const spans = [ { left: median, right: median }, { left: outerRailOffset(start), right: outerRailOffset(end) }, { left: oppositeOuterRailOffset(start), right: oppositeOuterRailOffset(end) } ];
   if (westOpening(start) || westOpening(end)) spans.splice(2, 1);
-  if (ruralOpening(start) || ruralOpening(end) || eastOpening(start) || eastOpening(end)) spans.splice(1, 1);
+  if (garageExitOpening(start) || garageExitOpening(end) || ruralOpening(start) || ruralOpening(end) || eastOpening(start) || eastOpening(end)) spans.splice(1, 1);
   if (separatedAt(start) && separatedAt(end)) {
     spans.push({ left: main, right: main }, { left: serviceSection(start)!.left - .5, right: serviceSection(end)!.left - .5 });
   }

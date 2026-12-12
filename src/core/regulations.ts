@@ -1,5 +1,6 @@
+import { garageExitAtOffset } from './garage-exit.ts';
 import { tunnelLimit, tunnelsNear, TUNNEL_LEFT, TUNNEL_RIGHT, TUNNEL_LIMIT } from './tunnel.ts';
-import { onBridge, interchange, eastEntryBand, westBand, EAST_ENTRY_START, bridgeMapOffset } from './interchange.ts';
+import { onBridge, interchangeAt, countryRoad, interchange, eastEntryBand, westBand, EAST_ENTRY_START, bridgeMapOffset } from './interchange.ts';
 import { ROAD_HALF } from './driving.ts';
 import { roadSurface } from './road-network.ts';
 import { ruralAt, onScenicRoad, scenicSpeedLimit, scenicCenter, scenicRoute, SCENIC_HALF, ruralCenter, ruralHalf, ruralRoutes, ruralSpeedLimit, ruralSignalPhase, villageSideSignalPhase, villageSideStreet, RURAL_RAMP, type RuralRoute, type SignalPhase } from './rural-road.ts';
@@ -21,9 +22,14 @@ export function motorwayLimit(progress: number, direction:Direction=1): 100 | 12
 
 /** null means no posted limit (or not on a regulated road). */
 export function speedLimitAt(progress: number, offset: number,height=.65): Limit | null {
+  const exit=garageExitAtOffset(progress,offset,height);
+  if(exit&&!exit.surface)return 30;
   const surface = roadSurface(progress, offset,height);
   if(surface==='garage')return 10;
-  if(surface==='interchange')return onBridge(progress,offset,height)?30:60;
+  if(surface==='interchange'){
+    const j=interchangeAt(progress);
+    return onBridge(progress,offset,height)||j&&Math.abs(progress-j.progress)<55?30:countryRoad(progress,offset)?100:60;
+  }
   if (surface === 'motorway' || surface === 'opposite') return motorwayLimit(progress,surface==='opposite'?-1:1);
   const r = surface === 'rural' ? ruralAt(progress) : undefined;
   if (!r) return null;
@@ -60,7 +66,7 @@ export function regulationSigns(from: number, to: number): RegulationSign[] {
   for (const r of ruralRoutes(from-1,to+1)) {
     signs.push({progress:motorwayStart(r),offset:ROAD_HALF+4.2,direction:1,limit:120},
       {progress:motorwayEnd(r),offset:ROAD_HALF+4.2,direction:1,limit:null});
-    const boundaries = [r.exit+RURAL_RAMP, r.merge-RURAL_RAMP, r.village-200, r.village+200];
+    const boundaries = [r.exit+RURAL_RAMP+55, r.merge-RURAL_RAMP, r.village-200, r.village+200];
     if (r.roundabout !== undefined) boundaries.push(r.roundabout-65,r.roundabout+65);
     for (const p of boundaries) for (const direction of [1,-1] as const) {
       // Move the existing ramp-end sign away from the new T-junction mouth.
@@ -68,11 +74,14 @@ export function regulationSigns(from: number, to: number): RegulationSign[] {
       signs.push({progress:q,offset:ruralCenter(q,r)+direction*(ruralHalf(q,r)+1.2),direction,
         limit:ruralSpeedLimit(p+direction*.1,r)});
     }
-    const j=interchange(r),entry=j.progress+EAST_ENTRY_START+80,exit=j.exit-85;
+    const j=interchange(r),entry=j.progress+EAST_ENTRY_START+80,exit=j.exit-350;
     signs.push({progress:entry,offset:eastEntryBand(entry,j)![0]-1.5,direction:1,limit:60},
       {progress:exit,offset:westBand(exit,j)![0]-1.5,direction:-1,limit:60},
       {progress:j.progress-8,offset:bridgeMapOffset(j,j.west)+3,direction:1,transverse:true,limit:30},
       {progress:j.progress+8,offset:bridgeMapOffset(j,j.east)-3,direction:-1,transverse:true,limit:30});
+    const eastExit=j.progress-55, westExit=j.progress+55;
+    signs.push({progress:eastExit,offset:ruralCenter(eastExit,r)+ruralHalf(eastExit,r)+2,direction:1,limit:30},
+      {progress:westExit,offset:westBand(westExit,j)![0]-2,direction:-1,limit:30});
     const branch=scenicRoute(r);
     for (const p of [branch.start+140,branch.village-110,branch.village+110,branch.end-140]) {
       for(const direction of [1,-1] as const) signs.push({progress:p,offset:scenicCenter(p,r)+direction*(SCENIC_HALF+1.4),direction,limit:scenicSpeedLimit(p+direction*.1,r)});
@@ -80,7 +89,7 @@ export function regulationSigns(from: number, to: number): RegulationSign[] {
     // A ramp has a 60 limit as soon as it separates; place the first sign on
     // the already separate pavement, rather than in a live motorway lane.
     for(const direction of [1,-1] as const) {
-      const p=direction===1?r.exit+120:r.merge-120;
+      const p=direction===1?r.exit+350:r.merge-350;
       signs.push({progress:p,offset:ruralCenter(p,r)+direction*(ruralHalf(p,r)+1.2),direction,limit:60});
     }
     for(const direction of [1,-1] as const) for(const side of [1,-1] as const) {

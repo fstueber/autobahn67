@@ -75,7 +75,7 @@ export function signTexture(kind: SignKind): THREE.CanvasTexture {
 
 
 /** Small locally generated village signs. */
-export function villageLabel(kind:'bakery'|'bus'|'yield'):THREE.CanvasTexture {
+export function villageLabel(kind:'bakery'|'bus'|'yield'|'no-entry'):THREE.CanvasTexture {
   return canvasTexture(256,kind==='bakery'?64:256,ctx=>{
     ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
     ctx.textAlign='center';ctx.textBaseline='middle';
@@ -83,6 +83,10 @@ export function villageLabel(kind:'bakery'|'bus'|'yield'):THREE.CanvasTexture {
       ctx.fillStyle='#ecd5a3';ctx.fillRect(0,0,256,64);ctx.fillStyle='#69452f';ctx.font='bold 42px sans-serif';ctx.fillText('BÄCKEREI',128,33);
     } else if(kind==='bus'){
       ctx.fillStyle='#f5d744';ctx.beginPath();ctx.arc(128,128,118,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#417247';ctx.lineWidth=15;ctx.stroke();ctx.fillStyle='#417247';ctx.font='bold 156px sans-serif';ctx.fillText('H',128,137);
+    } else if(kind==='no-entry'){
+      ctx.beginPath();ctx.arc(128,128,121,0,Math.PI*2);ctx.fillStyle='#f8f7ef';ctx.fill();
+      ctx.beginPath();ctx.arc(128,128,113,0,Math.PI*2);ctx.fillStyle='#c52930';ctx.fill();
+      ctx.fillStyle='#fff';ctx.fillRect(43,108,170,40);
     } else {
       ctx.beginPath();ctx.moveTo(14,22);ctx.lineTo(242,22);ctx.lineTo(128,235);ctx.closePath();ctx.fillStyle='#f8f7ef';ctx.fill();ctx.strokeStyle='#ba292c';ctx.lineWidth=19;ctx.lineJoin='round';ctx.stroke();
     }

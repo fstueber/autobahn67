@@ -31,7 +31,7 @@ test('the old branch rail cannot cross the forecourt access; outer rail follows 
 test('recovery allows legitimate forecourt driving but still detects extreme excursions', () => {
   assert.equal(outsideRecoveryBounds(s + 160, 70), false);
   assert.equal(outsideRecoveryBounds(s + 160, 82), true);
-  assert.equal(outsideRecoveryBounds(0, 50), true);
+  assert.equal(outsideRecoveryBounds(600, 50), true);
   assert.equal(outsideRecoveryBounds(s + 160, -46), false);
   assert.equal(outsideRecoveryBounds(s + 160, oppositeOuterRailOffset(s+160)-6), true);
 });

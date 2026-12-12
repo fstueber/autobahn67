@@ -1,3 +1,4 @@
+import { garageExitAt } from './core/garage-exit.ts';
 import { tunnelAt, tunnelBore, tunnelWetnessFactor } from './core/tunnel.ts';
 import { garageAt, GARAGE_COLOR_NAMES, type GarageBay } from './core/garage.ts';
 import { playerGarageBay } from './traffic/garage-traffic.ts';
@@ -230,6 +231,7 @@ async function boot(): Promise<void> {
     const progress = car.progress, lateral = offset(), height=car.body.translation().y;
     const surface=roadSurface(progress,lateral,height);
     const garage=garageAt(progress,car.body.translation().x,height);
+    const garageExit=garageExitAt(progress,car.body.translation().x,height);
     const bore=tunnelBore(progress,lateral,height),tunnel=bore?tunnelAt(progress):undefined;
     const parked=garage?currentBay():undefined;
     garagePanel.hidden=!garage&&!parkingMarker;
@@ -249,7 +251,7 @@ async function boot(): Promise<void> {
     stationStatus.hidden = !availability || surface !== 'service';
     if (availability) text(stationStatus, `Fuel bays: ${availability.free}/${availability.total} free${availability.waiting ? ' · car waiting' : ''} · Car parking ${availability.parkingFree}/6 · Trucks ${availability.truckFree}/2 · Workshop ${availability.repairFree}/2`);
     const repairBay = isForecourt(progress, lateral) && repairBayAt(progress, car.body.translation().x);
-    text(routeLabel, tunnel ? 'TUNNEL' : garage ? (garage.level?`B${garage.level}`:'GARAGE') : repairBay ? 'REPAIR' : bay ? 'PUMP' : isForecourt(progress, lateral) ? 'STATION' : surface === 'service' ? 'SERVICE' : surface==='rural' ? 'LANDSTR.' : surface==='interchange' ? 'JUNCTION' : surface==='opposite' ? 'AUTOBAHN' : 'TRIP');
+    text(routeLabel, garageExit&&!garageExit.surface?'B5 EXIT':tunnel ? 'TUNNEL' : garage ? (garage.level?`B${garage.level}`:'GARAGE') : repairBay ? 'REPAIR' : bay ? 'PUMP' : isForecourt(progress, lateral) ? 'STATION' : surface === 'service' ? 'SERVICE' : surface==='rural' ? 'LANDSTR.' : surface==='interchange' ? 'JUNCTION' : surface==='opposite' ? 'AUTOBAHN' : 'TRIP');
     if (repairBay && (warning.hidden || car.telemetry.condition.disabled && !car.telemetry.fuel.empty && car.collisionTime <= 0)) {
       const status = car.workshopAccess.status;
       const hint = status === 'occupied' ? 'WORKSHOP BUSY · Choose another bay or wait' : status === 'ready' ? 'REPAIR · Pause for service' : status === 'park' ? 'REPAIR · Select P or apply parking brake' : status === 'engine' ? 'REPAIR · Switch off engine' : status === 'align' ? 'REPAIR · Align car with bay' : status === 'moving' ? 'REPAIR · Stop car' : '';
@@ -649,7 +651,7 @@ async function boot(): Promise<void> {
         const weatherRisk = Math.max(conditions.intensity, conditions.wetness);
         // A vehicle on the elevated deck is not a leader on the motorway below.
         const pose=car.body.translation();
-        const underground=!!garageAt(progress,pose.x,pose.y);
+        const underground=!!garageAt(progress,pose.x,pose.y)||!!(pose.y<0&&garageExitAt(progress,pose.x,pose.y));
         const elevated=pose.y>2.5&&onBridge(progress,offset(),pose.y);
         // Keep the existing viewing direction during the transverse crossing to
         // avoid constantly rebuilding chunks when nearly perpendicular to the road.
@@ -694,7 +696,7 @@ async function boot(): Promise<void> {
           return { id: vehicle.id, x: pose.x, z: pose.z, vx: -Math.sin(pose.yaw) * vehicle.speed, vz: -Math.cos(pose.yaw) * vehicle.speed,
             speed: vehicle.speed, truck: vehicle.kind === 'truck' || vehicle.kind === 'tractor', acceleration: vehicle.acceleration };
         });
-        audio.update({ ...car.telemetry, throttle: car.telemetry.operation.running ? throttle : 0 }, { x: p.x, z: p.z, vx: v.x, vz: v.z, rightX: rightX / length, rightZ: rightZ / length }, sources, rainIntensity > 0, rainIntensity, p.y<0&&garageAt(car.progress,p.x,p.y)?0:conditions.wetness*tunnelWetnessFactor(car.progress,offset(),p.y));
+        audio.update({ ...car.telemetry, throttle: car.telemetry.operation.running ? throttle : 0 }, { x: p.x, z: p.z, vx: v.x, vz: v.z, rightX: rightX / length, rightZ: rightZ / length }, sources, rainIntensity > 0, rainIntensity, p.y<0&&(garageAt(car.progress,p.x,p.y)||garageExitAt(car.progress,p.x,p.y)?.covered)?0:conditions.wetness*tunnelWetnessFactor(car.progress,offset(),p.y));
       }
       if (!paused && !walking) { glass.step(frameDt, rainIntensity > 0, car.telemetry.speed, rainIntensity); drawGlass(); }
     }

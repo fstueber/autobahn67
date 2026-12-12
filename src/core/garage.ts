@@ -100,7 +100,13 @@ export function garageBoxes(g:Garage):GarageBox[] {
   box(-g.approach/2,0,.012,g.approach,2*GARAGE_ENTRY_HALF,.024,'access',0x65696b);
   // Underground perimeter, including ramp wells. Above-ground terrain is the roof.
   for(const v of [-GARAGE_HALF-.15,GARAGE_HALF+.15])box(middle,v,garageFloor(5)/2,width+.6,.3,-garageFloor(5)+.6,'wall',wall);
-  box(GARAGE_END+.15,0,garageFloor(5)/2,.3,GARAGE_HALF*2+.6,-garageFloor(5)+.6,'wall',wall);
+  // Open the end wall on B5 only: the central aisle leads to the exit tunnel.
+  const bottom=garageFloor(5)-.3, split=garageFloor(4)-.3, top=.3;
+  box(GARAGE_END+.15,0,(split+top)/2,.3,GARAGE_HALF*2+.6,top-split,'wall',wall);
+  for(const side of [-1,1]){
+    const inner=3.2,outer=GARAGE_HALF+.3;
+    box(GARAGE_END+.15,side*(inner+outer)/2,(bottom+split)/2,.3,outer-inner,split-bottom,'wall',wall);
+  }
   // The entrance ramp is open to the sky; retaining walls and raised kerbs keep cars out of the excavation.
   for(const v of [-GARAGE_ENTRY_HALF-.15,GARAGE_ENTRY_HALF+.15])box(GARAGE_ENTRY/2,v,-1.7,GARAGE_ENTRY,.3,4.6,'wall',wall);
   for(let l=1;l<=GARAGE_LEVELS;l++) {

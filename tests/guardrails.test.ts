@@ -90,3 +90,28 @@ test('floating origin shifts only local Z, not the barrier alignment', () => {
     assert.deepEqual(b, { ...a, z: a.z + 2048 });
   }
 });
+
+// Physics impact fixtures must remain on solid barriers, not auxiliary lanes.
+test('realistic auxiliary lanes open former impact sites while replacement sites have solid rails', () => {
+  for (const [progress, missing] of [[160, [GUARDRAIL_OFFSETS[1]]],
+    [2049, [GUARDRAIL_OFFSETS[1], GUARDRAIL_OFFSETS[2]]]] as const) {
+    const index = Math.floor(progress / ROAD_SAMPLE);
+    for (let i = index - 3; i <= index + 3; i++) {
+      const spans = guardrailSpans(i);
+      for (const rail of GUARDRAIL_OFFSETS) {
+        assert.equal(spans.some(span => span.left === rail && span.right === rail),
+          !missing.some(offset => offset === rail), `rail ${rail} at sample ${i}`);
+      }
+    }
+  }
+  for (const progress of [0, 480, 4161, -640]) {
+    const index = Math.floor(progress / ROAD_SAMPLE);
+    for (let i = index - 3; i <= index + 3; i++) {
+      const spans = guardrailSpans(i);
+      for (const rail of GUARDRAIL_OFFSETS) {
+        assert.ok(spans.some(span => span.left === rail && span.right === rail),
+          `continuous rail ${rail} at sample ${i}`);
+      }
+    }
+  }
+});
