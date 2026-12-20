@@ -3,7 +3,7 @@ import { stationProgress, stationWorldOffset, stationDirection } from './road-ne
 import { roadX } from './guardrails.ts';
 import { roadSlope } from './driving.ts';
 export interface WalkPoint { x:number; progress:number }
-export interface WalkPose extends WalkPoint { yaw:number; pitch:number }
+export interface WalkPose extends WalkPoint { yaw:number; pitch:number; y?:number }
 export interface Product { name:string; price:number; color:number; u:number; v:number }
 export const PRODUCTS: readonly Product[] = [
   {name:'Mineral water',price:1.8,color:0x64b7e5,u:-1.7,v:-6},

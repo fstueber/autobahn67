@@ -3,9 +3,9 @@ import type { Pedestrian } from '../traffic/pedestrians.ts';
 /** Small bounded pool of articulated low-poly figures. No external models. */
 export class PedestrianModels {
   private readonly pool: {body:THREE.Group;shirt:THREE.MeshLambertMaterial;legs:THREE.Group[];arms:THREE.Group[]}[]=[];
-  constructor(scene:THREE.Scene) {
+  constructor(scene:THREE.Scene,capacity=48) {
     const box=new THREE.BoxGeometry(1,1,1),skin=new THREE.MeshLambertMaterial({color:0xd2a183}),pants=new THREE.MeshLambertMaterial({color:0x343d4a}),shoe=new THREE.MeshLambertMaterial({color:0x24282b});
-    for(let i=0;i<8+4;i++){
+    for(let i=0;i<capacity;i++){
       const body=new THREE.Group(),shirt=new THREE.MeshLambertMaterial({color:0x326a91});
       const part=(parent:THREE.Object3D,material:THREE.Material,x:number,y:number,z:number,w:number,h:number,l:number)=>{const m=new THREE.Mesh(box,material);m.position.set(x,y,z);m.scale.set(w,h,l);parent.add(m);};
       part(body,shirt,0,1.18,0,.42,.56,.24);part(body,skin,0,1.64,0,.24,.27,.24);
@@ -18,6 +18,6 @@ export class PedestrianModels {
     }
   }
   update(people:readonly Pedestrian[],origin:number):void {
-    this.pool.forEach((m,i)=>{const p=people[i];m.body.visible=!!p;if(!p)return;m.body.position.set(p.x,.04,origin-p.progress);m.body.rotation.y=p.yaw;m.shirt.color.setHex(p.color);const angle=p.moving?Math.sin(p.stride*7)*.55:0;m.legs.forEach((leg,j)=>leg.rotation.x=angle*(j?1:-1));m.arms.forEach((arm,j)=>arm.rotation.x=-angle*(j?1:-1));});
+    this.pool.forEach((m,i)=>{const p=people[i];m.body.visible=!!p;if(!p)return;m.body.position.set(p.x,(p.y??0)+.04,origin-p.progress);m.body.rotation.y=p.yaw;m.shirt.color.setHex(p.color);const angle=p.moving?Math.sin(p.stride*7)*.55:0;m.legs.forEach((leg,j)=>leg.rotation.x=angle*(j?1:-1));m.arms.forEach((arm,j)=>arm.rotation.x=-angle*(j?1:-1));});
   }
 }

@@ -1,6 +1,6 @@
 import { kioskPoint, type WalkPoint } from '../core/kiosk.ts';
 import { distance, exitPoint, walkRoute, walkSegment, type Obstacle } from '../core/walking.ts';
-export interface Pedestrian extends WalkPoint { id:string; yaw:number; moving:boolean; stride:number; color:number }
+export interface Pedestrian extends WalkPoint { y?:number; id:string; yaw:number; moving:boolean; stride:number; color:number }
 export interface ShopVisit { person:Pedestrian; home:WalkPoint; shop:WalkPoint; path:WalkPoint[]; index:number; phase:'to-shop'|'shopping'|'return'|'done'; wait:number; retry:number }
 export function startShopVisit(id:number,car:Obstacle,obstacles:readonly Obstacle[],serial:string,slot:number):ShopVisit|undefined {
   const home=exitPoint(id,car,obstacles),shop=kioskPoint(id,0,slot%2===0?-2:2);

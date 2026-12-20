@@ -50,7 +50,7 @@ test('streaming stays bounded in either direction and includes the current segme
     const current = Math.floor(progress / ROAD_SAMPLE);
     assert.ok(first < current && last > current);
     const count = Array.from({length: last - first + 1}, (_, i) => guardrailSpans(first + i).length).reduce((a,b) => a+b, 0);
-    assert.ok(count <= GUARDRAIL_MAX_COLLIDERS && count >= (last-first+1)*2);
+    assert.ok(count <= GUARDRAIL_MAX_COLLIDERS && count >= (last-first+1));
   }
 });
 
@@ -81,7 +81,7 @@ test('rural ramp windows remove only the affected outer motorway rails and retai
   const { first, last } = guardrailWindow(10000);
   let count = 0;
   for (let i = first; i <= last; i++) count += guardrailSpans(i).length;
-  assert.equal(count, 102, 'regression: rural merge window at 10 km');
+  assert.equal(count, 81, 'regression: paired rural merge/exit window at 10 km');
 });
 
 test('floating origin shifts only local Z, not the barrier alignment', () => {
@@ -93,7 +93,7 @@ test('floating origin shifts only local Z, not the barrier alignment', () => {
 
 // Physics impact fixtures must remain on solid barriers, not auxiliary lanes.
 test('realistic auxiliary lanes open former impact sites while replacement sites have solid rails', () => {
-  for (const [progress, missing] of [[160, [GUARDRAIL_OFFSETS[1]]],
+  for (const [progress, missing] of [[160, [GUARDRAIL_OFFSETS[1], GUARDRAIL_OFFSETS[2]]],
     [2049, [GUARDRAIL_OFFSETS[1], GUARDRAIL_OFFSETS[2]]]] as const) {
     const index = Math.floor(progress / ROAD_SAMPLE);
     for (let i = index - 3; i <= index + 3; i++) {

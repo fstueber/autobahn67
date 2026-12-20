@@ -1,3 +1,4 @@
+import { citySceneryOverlap } from './city.ts';
 import { roadCenter, roadSlope, ROAD_HALF, OPPOSITE_CENTER } from './driving.ts';
 import { garageSceneryClear } from './garage.ts';
 import { garageExitSceneryClear } from './garage-exit.ts';
@@ -8,6 +9,7 @@ import { ruralAt, ruralBands, scenicBand, ruralCenter, VILLAGE_SIDE_REACH } from
 /** A conservative rectangular footprint, rather than a centre-point test.
  * Sample all nearby cross sections, including adjacent streamed chunks. */
 export function sceneryObstructsRoad(p:number,x:number,rx:number,rp:number):boolean {
+  if(citySceneryOverlap(p,x,rx,rp))return true;
   if(garageSceneryClear(p,x,Math.max(rx,rp)+4)||garageExitSceneryClear(p,x,rx+4,rp+4))return true;
   for(let q=p-rp-4;q<=p+rp+4;q+=4){
     const scale=Math.hypot(1,roadSlope(q)),center=roadCenter(q);

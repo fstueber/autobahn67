@@ -25,8 +25,8 @@ export class TrafficColliders {
     }
     for (const v of nearby) {
       const pose = trafficPose(v, origin);
-      const height = v.kind === 'truck' || v.kind === 'tractor' ? 1.4 : .56;
-      const pitch=v.posePitch??0, lift=height+.17;
+      const height = v.kind === 'bus' ? 1.35 : v.kind === 'truck' || v.kind === 'tractor' ? 1.4 : .56;
+      const pitch=v.posePitch??0, lift=v.kind==='bus'?1.83:height+.17;
       const sy=Math.sin(pose.yaw/2),cy=Math.cos(pose.yaw/2),sp=Math.sin(pitch/2),cp=Math.cos(pitch/2);
       // Same yaw * local pitch orientation as the rendered car. Rotate the
       // vertical collider offset so the chassis follows the sloped ramp.
@@ -47,10 +47,10 @@ export class TrafficColliders {
     this.origin = origin;
   }
   /** A persistent contact only emits a new impact on entry, not at 60 Hz. */
-  contacts(chassis: RAPIER.Collider): string[] {
+  contacts(chassis: RAPIER.Collider,rear?:RAPIER.Collider): string[] {
     const next = new Set<string>();
     for (const [id, proxy] of this.proxies) {
-      this.world.contactPair(chassis, proxy.collider, manifold => {
+      for(const body of rear?[chassis,rear]:[chassis])this.world.contactPair(body, proxy.collider, manifold => {
         if (manifold.numSolverContacts() > 0) next.add(id);
       });
     }

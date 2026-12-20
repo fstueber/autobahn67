@@ -1,3 +1,5 @@
+import { citiesNear, cityFlyover, cityFlyoverHeight, cityParking, CITY_PARKING_HEIGHT, CITY_FLYOVER_HALF } from './city.ts';
+import { cityStation, STATION_CANOPY_HEIGHT } from './city-station.ts';
 import { garageExitRoofs } from './garage-exit.ts';
 import { roadX } from './guardrails.ts';
 import { TUNNEL_LEFT, TUNNEL_RIGHT, TUNNEL_ROOF, TUNNEL_WALL, tunnelsNear } from './tunnel.ts';
@@ -36,6 +38,13 @@ export function rainSheltersNear(progress: number): RainShelter[] {
       const right=Math.max(roadX(a,TUNNEL_RIGHT+TUNNEL_WALL),roadX(b,TUNNEL_RIGHT+TUNNEL_WALL));
       roofs.push({x:(left+right)/2,progress:(a+b)/2,cos:1,sin:0,halfWidth:(right-left)/2,halfLength:(b-a)/2,top:TUNNEL_ROOF});
     }
+  }
+  for(const c of citiesNear(progress-60,progress+60)){
+    const b=cityFlyover(c);if(Math.abs(b.progress-progress)<=60)for(let x=b.left;x<b.right;x+=8){const q=Math.min(x+8,b.right),top=Math.min(cityFlyoverHeight(c,x),cityFlyoverHeight(c,q));if(top>2)roofs.push({x:(x+q)/2,progress:b.progress,cos:1,sin:0,halfWidth:(q-x)/2,halfLength:CITY_FLYOVER_HALF,top});}
+    const p=cityParking(c);roofs.push({x:(p.deckLeft+p.deckRight)/2,progress:(p.from+p.to)/2,cos:1,sin:0,halfWidth:(p.deckRight-p.deckLeft)/2,halfLength:(p.to-p.from)/2,top:CITY_PARKING_HEIGHT});
+    const s=cityStation(c);roofs.push({x:(s.left+s.right)/2,progress:(s.hallFrom+s.hallTo)/2,cos:1,sin:0,halfWidth:(s.right-s.left)/2,halfLength:(s.hallTo-s.hallFrom)/2,top:12.275});
+    roofs.push({x:(s.left+s.right)/2,progress:(s.platformFrom-1+s.hallFrom+1)/2,cos:1,sin:0,halfWidth:(s.right-s.left+8)/2,halfLength:(s.hallFrom-s.platformFrom+2)/2,top:STATION_CANOPY_HEIGHT+.225});
+    roofs.push({x:(s.garageLeft+s.garageRight)/2,progress:(s.garageFrom+s.garageTo)/2,cos:1,sin:0,halfWidth:(s.garageRight-s.garageLeft)/2,halfLength:(s.garageTo-s.garageFrom)/2,top:0});
   }
   roofs.push(...garageExitRoofs(progress-40,progress+40));
   return roofs;

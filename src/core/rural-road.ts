@@ -154,10 +154,13 @@ export function ruralBoxes(r:RuralRoute):RuralBox[] {
     }
   }
   // Bus shelter outside the sidewalk, with open front and a bench.
-  const stop=r.village+76, sx=ruralWorldX(stop,ruralCenter(stop,r)+8), yaw=-Math.atan(roadSlope(stop));
-  result.push({id:`rural:${r.id}:bus-roof`,progress:stop,x:sx,y:2.55,yaw,width:2,height:.18,length:4.3,color:0x536c72,solid:false});
-  result.push({id:`rural:${r.id}:bus-back`,progress:stop,x:sx+.85*Math.cos(yaw),y:1.3,yaw,width:.18,height:2.6,length:4.1,color:0x79999d,solid:true});
-  result.push({id:`rural:${r.id}:bus-bench`,progress:stop,x:sx+.45*Math.cos(yaw),y:.48,yaw,width:.65,height:.16,length:2.7,color:0x80684c,solid:true});
+  for(const side of [1,-1] as const){
+    const stop=r.village+side*76, sx=ruralWorldX(stop,ruralCenter(stop,r)+side*8), yaw=-Math.atan(roadSlope(stop));
+    const suffix=side===1?'':':reverse';
+    result.push({id:`rural:${r.id}:bus-roof${suffix}`,progress:stop,x:sx,y:2.55,yaw,width:2,height:.18,length:4.3,color:0x536c72,solid:false});
+    result.push({id:`rural:${r.id}:bus-back${suffix}`,progress:stop,x:sx+side*.85*Math.cos(yaw),y:1.3,yaw,width:.18,height:2.6,length:4.1,color:0x79999d,solid:true});
+    result.push({id:`rural:${r.id}:bus-bench${suffix}`,progress:stop,x:sx+side*.45*Math.cos(yaw),y:.48,yaw,width:.65,height:.16,length:2.7,color:0x80684c,solid:true});
+  }
   if(r.roundabout!==undefined){const p=r.roundabout;result.push({id:`rural:${r.id}:island`,progress:p,x:ruralWorldX(p,ruralCenter(p,r)),y:.5,yaw:0,width:8,height:1,length:8,color:0x77845d,solid:true});}
   // Small hamlet along the scenic road. Boxes are shared by rendering and physics.
   const hamlet=scenicRoute(r).village;

@@ -1,3 +1,6 @@
+import { cityAvenueHalf, citySpeedZone, citiesNear, cityCrosswalks, cityCrossingSignalPhase, cityFlyoverAt, cityParkingAt, cityStreets, citySignalPhase, cityApproachExists, CITY_HALF, CITY_STOP_LINE } from './city.ts';
+import { cityStationGarageAt } from './city-station.ts';
+import { roadCenter, roadSlope } from './driving.ts';
 import { garageExitAtOffset } from './garage-exit.ts';
 import { tunnelLimit, tunnelsNear, TUNNEL_LEFT, TUNNEL_RIGHT, TUNNEL_LIMIT } from './tunnel.ts';
 import { onBridge, interchangeAt, countryRoad, interchange, eastEntryBand, westBand, EAST_ENTRY_START, bridgeMapOffset } from './interchange.ts';
@@ -27,6 +30,11 @@ export function speedLimitAt(progress: number, offset: number,height=.65): Limit
   const surface = roadSurface(progress, offset,height);
   if(surface==='garage')return 10;
   if(surface==='interchange'){
+    const x=roadCenter(progress)+offset*Math.hypot(1,roadSlope(progress));
+    if(cityStationGarageAt(progress,x,height))return 10;
+    if(cityParkingAt(progress,x,height))return 10;
+    if(cityFlyoverAt(progress,x,height))return 50;
+    if(citySpeedZone(progress,roadCenter(progress)+offset*Math.hypot(1,roadSlope(progress))))return 50;
     const j=interchangeAt(progress);
     return onBridge(progress,offset,height)||j&&Math.abs(progress-j.progress)<55?30:countryRoad(progress,offset)?100:60;
   }
@@ -147,6 +155,23 @@ export function detectOffences(a:DrivingSample,b:DrivingSample):DrivingOffence[]
         if(along<=0&&along>=-4&&isRed(villageSideSignalPhase(s.time,r.id)))
           result.push({kind:'red-light',checkpoint:`${r.id}:side:${direction}`,progress:s.progress,time:s.time,speed:s.speed});
       }
+    }
+  }
+  if((a.height??.65)<3&&(b.height??.65)<3){
+    const x=(s:DrivingSample)=>roadCenter(s.progress)+s.offset*Math.hypot(1,roadSlope(s.progress));
+    const xa=x(a),xb=x(b);
+    for(const c of citiesNear(from-8,to+8))for(const street of cityStreets(c))for(const cross of street.crossings)for(const d of [-1,1] as const){
+      if(!cityApproachExists(c,street,cross,d))continue;
+      const xAxis=street.axis==='x',line=cross-d*CITY_STOP_LINE;
+      const t=crossing(xAxis?xa:a.progress,xAxis?xb:b.progress,line,d);if(t===undefined)continue;
+      const across=(xAxis?interpolate(a.progress,b.progress,t):interpolate(xa,xb,t))-street.fixed;
+      const lane=across*(xAxis?-d:d);if(lane<0||lane>(xAxis&&street.fixed===c.progress?cityAvenueHalf(c,line):CITY_HALF))continue;
+      const s=at(t);if(isRed(citySignalPhase(s.time,c.id,street.axis)))result.push({kind:'red-light',checkpoint:`city:${c.id}:${c.side}:${street.axis}:${street.fixed}:${cross}:${d}`,progress:s.progress,time:s.time,speed:s.speed});
+    }
+    for(const c of citiesNear(from-8,to+8))for(const w of cityCrosswalks(c))for(const d of [-1,1] as const){
+      const t=crossing(a.progress,b.progress,w.progress-d*6.5,d);if(t===undefined)continue;
+      const lane=(interpolate(xa,xb,t)-w.x)*d;if(lane<0||lane>CITY_HALF)continue;
+      const s=at(t);if(isRed(cityCrossingSignalPhase(s.time,c.id)))result.push({kind:'red-light',checkpoint:`city:walk:${w.id}:${d}`,progress:s.progress,time:s.time,speed:s.speed});
     }
   }
   return result;

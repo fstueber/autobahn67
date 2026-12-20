@@ -1,3 +1,4 @@
+import { interchangeSignalPhase } from '../core/interchange.ts';
 import { STEP, LANE_WIDTH } from '../core/driving.ts';
 import { ruralAt, advanceRuralProgress, ruralCenter, ruralDrivingOffset, ruralLocalOffset, ruralSpeedLimit, ruralSignalPhase, ruralSignalStops, ruralWorldX, RURAL_LOCAL_MARGIN, type RuralRoute } from '../core/rural-road.ts';
 import { advanceDriver, driverAcceleration, weatherDriver, type Leader, type DriverProfile } from './driver.ts';
@@ -29,7 +30,7 @@ export class RuralTraffic {
   clearNear(p:number){this.visits=this.visits.filter(v=>Math.abs(v.car.progress-p)>20);}
   reportContact(id:string){const v=this.visits.find(v=>v.car.id===id);if(v)v.yieldTime=2;}
 
-  private populateLocal(player:TrafficPlayer|undefined,time:number):void {
+  private populateLocal(player:TrafficPlayer|undefined,time:number,buses:readonly TrafficVehicle[]):void {
     if(!player)return;
     const r=ruralAt(player.progress);if(!r||Math.abs(player.offset-ruralCenter(player.progress,r))>14||player.offset<12)return;
     const start=r.exit+RURAL_LOCAL_MARGIN,end=r.merge-RURAL_LOCAL_MARGIN;
@@ -44,13 +45,13 @@ export class RuralTraffic {
       const p=Math.max(start+12,Math.min(end-12,player.progress+lead));
       // Keep spawn outside immediate player and vehicle clearance; no local car enters a motorway ramp.
       if(p-player.progress<160||Math.abs(p-(r.roundabout??Infinity))<55||Math.abs(p-(r.signal??Infinity))<50)continue;
-      if(this.visits.some(v=>v.route.id===r.id&&Math.abs(v.car.progress-p)<65))continue;
+      if(buses.some(v=>Math.abs(v.progress-p)<65)||this.visits.some(v=>v.route.id===r.id&&Math.abs(v.car.progress-p)<65))continue;
       const profile=kind==='tractor'?TRACTOR_PROFILE:LOCAL_PROFILE;
       const car:TrafficVehicle={id:`rural-local:${r.id}:${this.serial++}`,kind,direction,lane:0,progress:p,offset:path(p,r,direction),poseYaw:poseYaw(p,r,direction),speed:Math.min(profile.desiredSpeed,ruralSpeedLimit(p,r)/3.6),color:kind==='tractor'?0x477b39:[0xb9c1c8,0x315b91,0xa62b30][this.serial%3],profile,acceleration:0,braking:false};
       this.visits.push({car,route:r,merging:false,yieldTime:0,local:true});this.lastLocal.set(id,time);
     }
   }
-  step(player:TrafficPlayer|undefined,motorway:readonly TrafficVehicle[],time:number,risk:number,center:number,blockedVillage?:number):{taken:Set<string>;merged:TrafficVehicle[]} {
+  step(player:TrafficPlayer|undefined,motorway:readonly TrafficVehicle[],time:number,risk:number,center:number,blockedVillage?:number, buses:readonly TrafficVehicle[]=[]):{taken:Set<string>;merged:TrafficVehicle[]} {
     const taken=new Set<string>(),merged:TrafficVehicle[]=[];
     this.visits=this.visits.filter(v=>v.car.progress>=center-240&&v.car.progress<=center+860);
     const routeId=ruralAt(center)?.id??Math.floor((center-1800)/4800);
@@ -60,7 +61,7 @@ export class RuralTraffic {
       const candidate=motorway.find(v=>{const r=ruralAt(v.progress);return r&&v.progress-r.exit<2&&v.direction===1&&v.lane===0&&!v.change&&!v.skid&&!v.breakdown&&v.kind!=='truck'&&v.kind!=='tractor'&&time-(this.lastExit.get(r.id)??-Infinity)>28&&(!player||Math.abs(v.progress-player.progress)>18||Math.abs(v.offset-player.offset)>4);});
       if(candidate){const route=ruralAt(candidate.progress)!;this.lastExit.set(route.id,time);taken.add(candidate.id);this.visits.push({car:candidate,route,merging:false,yieldTime:0});}
     }
-    this.populateLocal(player,time);
+    this.populateLocal(player,time,buses);
     // Front-to-back in each direction, so the follower sees the leader's updated position.
     this.visits.sort((a,b)=>b.car.direction-a.car.direction||a.car.direction*(b.car.progress-a.car.progress));
     const retired=new Set<string>();
@@ -70,14 +71,18 @@ export class RuralTraffic {
       const end=visit.local?(d===1?route.merge-RURAL_LOCAL_MARGIN:route.exit+RURAL_LOCAL_MARGIN):route.merge;
       const nearMerge=(other:TrafficVehicle)=>other.direction===1&&(other.lane===0||other.change?.target===0)&&other.progress>gate-180&&other.progress<route.merge+60;
       const playerMerge=player&&Math.abs(player.offset-LANE_WIDTH)<4&&player.progress>gate-180&&player.progress<route.merge+60;
-      if(!visit.local&&!visit.merging&&p>=gate-.05&&motorway.length<48&&!playerMerge&&!motorway.some(nearMerge)&&!this.visits.some(v=>v!==visit&&v.merging))visit.merging=true;
+      if(!visit.local&&!visit.merging&&p>=gate-.05&&motorway.length<48&&!playerMerge&&![...motorway,...buses.filter(b=>Math.abs(b.offset-LANE_WIDTH)<3)].some(nearMerge)&&!this.visits.some(v=>v!==visit&&v.merging))visit.merging=true;
       const limit=Math.min(ruralSpeedLimit(p,route),ruralSpeedLimit(p+d*Math.max(25,car.speed*3),route));
       const profile=weatherDriver({...car.profile,desiredSpeed:Math.min(car.profile.desiredSpeed,limit/3.6)},risk);
       let leader:Leader|undefined,maxDistance=Infinity;
       const add=(gap:number,speed:number,clearance=2)=>{if(!leader||gap<leader.gap)leader={gap,speed};maxDistance=Math.min(maxDistance,Math.max(0,gap-clearance));};
       for(const other of this.visits){if(other===visit||retired.has(other.car.id)||other.route.id!==route.id||other.car.direction!==d||d*(other.car.progress-p)<=0)continue;add(d*(other.car.progress-p)-half(car)-half(other.car),other.car.speed);}
-      if(player&&ruralAt(player.progress)?.id===route.id&&d*(player.progress-p)>=0&&Math.abs(player.offset-path(player.progress,route,d))<VEHICLE_WIDTH[car.kind]/2+1.25){
-        add(d*(player.progress-p)-half(car)-2.3,d*player.speed);
+      for(const bus of buses){if(d*(bus.progress-p)>0&&ruralAt(bus.progress)?.id===route.id&&Math.abs(bus.offset-path(bus.progress,route,d))<3)add(d*(bus.progress-p)-half(car)-half(bus),d*bus.speed);}
+      if(player&&ruralAt(player.progress)?.id===route.id&&d*(player.progress-p)>=0&&Math.abs(player.offset-path(player.progress,route,d))<VEHICLE_WIDTH[car.kind]/2+(player.halfWidth??1.25)){
+        add(d*(player.progress-p)-half(car)-(player.halfLength??2.3),d*player.speed);
+      }
+      if(!visit.local&&d===1&&interchangeSignalPhase(time,route.id,true)!=='green'){
+        const gap=route.exit+480-p-10-half(car);if(gap>=0)add(gap,0,1);
       }
       if(blockedVillage===route.id || (route.signal!==undefined&&ruralSignalStops(ruralSignalPhase(time,route.id)))){const gap=d*(route.village-p)-8-half(car);if(gap>=0)add(gap,0,1);}
       if(!visit.local&&!visit.merging){const gap=gate-p;if(gap>=0)add(gap+profile.minimumGap,0,profile.minimumGap);}

@@ -32,6 +32,8 @@ export class DrivingAudio {
   private engineGain!: GainNode;
   private wind!: Noise;
   private road!: Noise;
+  private rail!: Noise;
+  private stationSpeech?:SpeechSynthesisUtterance;
   private rain!: Noise;
   private wetTire!: Noise;
   private impact!: Noise;
@@ -88,6 +90,7 @@ export class DrivingAudio {
     for (let i = 0; i < data.length; i++) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; data[i] = seed / 2147483648 - 1; }
     this.wind = this.noise(ctx, buffer, this.effectsBus, 'bandpass', 1000, 0);
     this.road = this.noise(ctx, buffer, this.effectsBus, 'lowpass', 950, .41);
+    this.rail = this.noise(ctx, buffer, this.effectsBus, 'lowpass', 390, .69);
     this.rain = this.noise(ctx, buffer, this.effectsBus, 'highpass', 2200, .93);
     this.wetTire = this.noise(ctx, buffer, this.effectsBus, 'bandpass', 1400, 1.37);
     this.impact = this.noise(ctx, buffer, this.effectsBus, 'lowpass', 650, .83);
@@ -150,6 +153,7 @@ export class DrivingAudio {
   }
   setSettings(settings: AudioSettings): void {
     this.settings = { ...settings };
+    if(this.settings.muted||this.settings.master===0||this.settings.effects===0)this.stopStationSpeech();
     const ctx = this.context; if (!ctx || this.unavailable) return;
     const now = ctx.currentTime;
     smooth(this.master.gain, settings.muted ? 0 : settings.master, now);
@@ -172,10 +176,11 @@ export class DrivingAudio {
   }
   /** Immediately mute before suspending, including when a resume promise is pending. */
   pause(): void {
+    this.stopStationSpeech();
     this.active = false; this.drivingMusic = false; this.stopMusic(); this.lastHorn = -Infinity; this.lastGear = null; this.lastUpdate = -Infinity; this.lastImpact = -Infinity;
     const ctx = this.context; if (!ctx || this.unavailable) return;
     const now = ctx.currentTime;
-    for (const gain of [this.gate, this.engineGain, this.wind.gain, this.road.gain, this.rain.gain, this.wetTire.gain, this.impact.gain, this.shift.gain, this.starter.gain, this.relay.gain, this.pump.gain, this.workshop.gain, this.hornGain, ...this.voices.map(v => v.gain)]) {
+    for (const gain of [this.gate, this.engineGain, this.wind.gain, this.road.gain, this.rail.gain, this.rain.gain, this.wetTire.gain, this.impact.gain, this.shift.gain, this.starter.gain, this.relay.gain, this.pump.gain, this.workshop.gain, this.hornGain, ...this.voices.map(v => v.gain)]) {
       gain.gain.cancelScheduledValues(now); gain.gain.setValueAtTime(0, now);
     }
     for (const voice of this.voices) voice.id = null;
@@ -222,7 +227,44 @@ export class DrivingAudio {
     gain.cancelScheduledValues(now); gain.setValueAtTime(0, now); gain.linearRampToValueAtTime(.16, now + .025);
     gain.setValueAtTime(.16, now + .23); gain.linearRampToValueAtTime(0, now + .32);
   }
-  update(sample: EngineSample, listener: Listener, sources: readonly SoundVehicle[], raining = false, intensity = Number(raining), wetness = Number(raining)): void {
+  private stopStationSpeech():void {
+    if(this.stationSpeech&&typeof speechSynthesis!=='undefined')speechSynthesis.cancel();
+    this.stationSpeech=undefined;
+  }
+  /** No external TTS service: speak only if a local German voice exists.
+   * The station board and chime work even without speech synthesis. */
+  announceStation(track:number,type:string,destination:string):void {
+    this.stationChime();
+    if(!this.active||this.settings.muted||this.settings.master===0||this.settings.effects===0||typeof speechSynthesis==='undefined'||typeof SpeechSynthesisUtterance==='undefined')return;
+    const voice=speechSynthesis.getVoices().find(v=>v.localService&&v.lang.toLowerCase().startsWith('de'));
+    if(!voice)return;
+    this.stopStationSpeech();
+    const message=new SpeechSynthesisUtterance(`Gleis ${track}. ${type==='Regional'?'Regionalzug':type} nach ${destination}. Bitte einsteigen.`);
+    message.voice=voice;message.lang=voice.lang;message.rate=.95;message.volume=this.settings.master*this.settings.effects;
+    message.onend=message.onerror=()=>{if(this.stationSpeech===message)this.stationSpeech=undefined;};
+    this.stationSpeech=message;speechSynthesis.speak(message);
+  }
+  rollingTrain(moving:boolean):void {
+    const ctx=this.context;
+    if(this.active&&!this.settings.muted&&ctx?.state==='running')smooth(this.rail.gain.gain,moving?.24:0,ctx.currentTime,.12);
+  }
+  /** Original two-note station chime, routed through the existing effects volume. */
+  stationChime():void {
+    const ctx=this.context;
+    if(!this.active||this.settings.muted||ctx?.state!=='running')return;
+    for(const [i,frequency] of [523.25,659.25].entries()){
+      const tone=ctx.createOscillator(),gain=ctx.createGain(),start=ctx.currentTime+i*.24;
+      tone.type='sine';tone.frequency.value=frequency;
+      gain.gain.setValueAtTime(0,start);gain.gain.linearRampToValueAtTime(.12,start+.025);
+      gain.gain.exponentialRampToValueAtTime(.0001,start+.32);
+      tone.connect(gain).connect(this.effectsBus);tone.start(start);tone.stop(start+.33);
+      tone.onended=()=>{tone.disconnect();gain.disconnect();};
+    }
+  }
+  busDoors():void {
+    const ctx=this.context;if(this.active&&!this.settings.muted&&ctx?.state==='running')this.burst(this.shift,.13,.65,ctx.currentTime);
+  }
+  update(sample: EngineSample, listener: Listener, sources: readonly SoundVehicle[], raining = false, intensity = Number(raining), wetness = Number(raining), bus=false): void {
     const ctx = this.context;
     if (!this.active || this.settings.muted || !ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime;
@@ -233,7 +275,7 @@ export class DrivingAudio {
     const wet = wetAudioMix(raining, sample.speed, sample.offroad, intensity, wetness);
     smooth(this.rain.gain.gain, wet.rain, now);
     smooth(this.wetTire.gain.gain, wet.tire, now); smooth(this.wetTire.filter.frequency, wet.tireCutoff, now);
-    smooth(this.engine.frequency, mix.frequency, now); smooth(this.harmonic.frequency, mix.frequency * 2, now);
+    smooth(this.engine.frequency, mix.frequency*(bus ? .58 : 1), now); smooth(this.harmonic.frequency, mix.frequency * 2*(bus ? .58 : 1), now);
     smooth(this.engineGain.gain, mix.engine, now); smooth(this.engineFilter.frequency, mix.cutoff, now);
     smooth(this.wind.gain.gain, mix.wind, now); smooth(this.road.gain.gain, mix.road, now); smooth(this.road.filter.frequency, mix.roadCutoff, now);
     if (sample.rpm > 0 && this.lastGear !== null && this.lastGear > 0 && sample.gear > 0 && this.lastGear !== sample.gear) this.burst(this.shift, .10, .12, now);

@@ -43,9 +43,9 @@ export function isOffroad(offset: number): boolean {
 /** Full lock at low speed, with a bicycle-model lateral acceleration limit at speed.
  * The limit is a steering calibration, not a guarantee of actual tire forces.
  */
-export function steeringAngle(input: number, speed: number): number {
+export function steeringAngle(input: number, speed: number, wheelbase = WHEELBASE, maxSteer = .48, lateralAcceleration = MAX_LATERAL_ACCELERATION): number {
   const v2 = speed * speed;
-  const limit = Math.min(0.48, Math.atan(WHEELBASE * MAX_LATERAL_ACCELERATION / Math.max(v2, 0.01)));
+  const limit = Math.min(maxSteer, Math.atan(wheelbase * lateralAcceleration / Math.max(v2, 0.01)));
   // A gentle progressive response makes small thumb movements useful on the motorway.
   const x = clamp(input, -1, 1);
   return (0.65 * x + 0.35 * x ** 3) * limit;

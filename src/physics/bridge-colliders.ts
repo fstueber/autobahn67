@@ -37,11 +37,11 @@ export class BridgeColliders {
     }
     this.origin=origin;
   }
-  contact(chassis:RAPIER.Collider):{touching:boolean;entered:boolean}{
+  contact(chassis:RAPIER.Collider,rear?:RAPIER.Collider):{touching:boolean;entered:boolean}{
     let touching=false;
-    this.world.contactPairsWith(chassis,other=>{
+    for(const body of rear?[chassis,rear]:[chassis])this.world.contactPairsWith(body,other=>{
       if(!this.containsBarrier(other))return;
-      this.world.contactPair(chassis,other,manifold=>{if(manifold.numSolverContacts()>0)touching=true;});
+      this.world.contactPair(body,other,manifold=>{if(manifold.numSolverContacts()>0)touching=true;});
     });
     const entered=touching&&!this.touching;this.touching=touching;return {touching,entered};
   }

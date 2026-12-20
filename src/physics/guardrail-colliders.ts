@@ -54,11 +54,11 @@ export class GuardrailColliders {
   }
 
   /** Report contact entry once for a continuous scrape across multiple segments. */
-  contact(chassis: RAPIER.Collider): { touching: boolean; entered: boolean } {
+  contact(chassis: RAPIER.Collider,rear?:RAPIER.Collider): { touching: boolean; entered: boolean } {
     let touching = false;
-    this.world.contactPairsWith(chassis, other => {
+    for(const body of rear?[chassis,rear]:[chassis])this.world.contactPairsWith(body, other => {
       if (!this.contains(other)) return;
-      this.world.contactPair(chassis, other, manifold => {
+      this.world.contactPair(body, other, manifold => {
         if (manifold.numSolverContacts() > 0) touching = true;
       });
     });

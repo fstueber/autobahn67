@@ -8,7 +8,7 @@ export class WalkingInput {
   private yawDelta=0;private pitchDelta=0;
   constructor(view:HTMLElement,controls:HTMLElement){
     const codes=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
-    window.addEventListener('keydown',e=>{if(this.enabled&&codes.includes(e.code)){e.preventDefault();this.keys.add(e.code);}});
+    window.addEventListener('keydown',e=>{if(this.enabled&&codes.includes(e.code)&&!(e.target instanceof HTMLSelectElement||e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement)){e.preventDefault();this.keys.add(e.code);}});
     window.addEventListener('keyup',e=>this.keys.delete(e.code));
     for(const button of controls.querySelectorAll<HTMLButtonElement>('[data-walk]')){
       button.addEventListener('pointerdown',e=>{if(!this.enabled||e.button!==0)return;e.preventDefault();button.setPointerCapture(e.pointerId);this.buttons.set(e.pointerId,button.dataset.walk!);});

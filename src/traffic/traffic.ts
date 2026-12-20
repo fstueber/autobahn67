@@ -1,3 +1,7 @@
+import { CityParkingTraffic, MAX_CITY_PARKING_TRAFFIC } from './city-parking-traffic.ts';
+import { CityTraffic, MAX_CITY_TRAFFIC } from './city-traffic.ts';
+import { CityTransitTraffic, MAX_CITY_TRANSIT_TRAFFIC } from './city-transit.ts';
+import { TransitTraffic, MAX_TRANSIT_TRAFFIC } from './transit-traffic.ts';
 import { tunnelAt, tunnelWetnessFactor } from '../core/tunnel.ts';
 import { GarageTraffic, MAX_GARAGE_TRAFFIC } from './garage-traffic.ts';
 import { motorwayLimit } from '../core/regulations.ts';
@@ -21,7 +25,7 @@ import type { LaneChange, Follower } from './lane-change.ts';
 export const TRAFFIC_BEHIND = 160;
 export const TRAFFIC_AHEAD = 780;
 export const MAX_TRAFFIC = 48;
-export const MAX_SCENE_TRAFFIC = MAX_TRAFFIC + 2 * MAX_STATION_TRAFFIC + MAX_RURAL_TRAFFIC + MAX_VILLAGE_TRAFFIC + MAX_GARAGE_TRAFFIC;
+export const MAX_SCENE_TRAFFIC = MAX_TRAFFIC + 2 * MAX_STATION_TRAFFIC + MAX_RURAL_TRAFFIC + MAX_VILLAGE_TRAFFIC + MAX_GARAGE_TRAFFIC + MAX_TRANSIT_TRAFFIC + MAX_CITY_TRAFFIC + MAX_CITY_TRANSIT_TRAFFIC + MAX_CITY_PARKING_TRAFFIC;
 const BUFFER = 80;
 const MAX_PER_LANE = MAX_TRAFFIC / 6;
 const JITTER = 12;
@@ -70,6 +74,8 @@ export interface TrafficPlayer {
   readonly speed: number;
   readonly signal?: Signal;
   readonly viewDirection?: Direction;
+  readonly halfLength?:number;
+  readonly halfWidth?:number;
   readonly walker?: { x:number; progress:number };
   readonly garagePlayer?: {x:number;progress:number;y:number};
 }
@@ -124,6 +130,10 @@ export class Traffic {
   private streams: TrafficVehicle[][] = LANES.map(() => []);
   readonly stations: StationTraffic;
   readonly oppositeStations: StationTraffic;
+  readonly transit = new TransitTraffic();
+  readonly city = new CityTraffic();
+  readonly cityTransit = new CityTransitTraffic();
+  readonly cityParking = new CityParkingTraffic();
   readonly rural = new RuralTraffic();
   readonly village = new VillageTraffic();
   readonly garage = new GarageTraffic();
@@ -163,7 +173,7 @@ export class Traffic {
       for (let slot = first; slot <= last && result.length < MAX_PER_LANE; slot++) {
         const rng = seededRandom(this.seed ^ Math.imul(slot, 0x7f4a7c15) ^ Math.imul(index + 1, 0x85ebca6b));
         const progress = lane.phase + slot * lane.spacing + (rng() * 2 - 1) * JITTER;
-        if (progress < from || progress > to || Math.abs(progress - center) < 45) continue;
+        if (progress < from || progress > to || Math.abs(progress - center) < 45 || this.transit.motorway.some(v=>lane.direction===1&&lane.lane===0&&Math.abs(v.progress-progress)<40)) continue;
         result.push(this.makeVehicle(index, progress, slot));
       }
       return result;
@@ -183,7 +193,7 @@ export class Traffic {
         const rng=seededRandom(this.seed^Math.imul(slot,0x7f4a7c15)^Math.imul(i+1,0x85ebca6b));
         const p=lane.phase+slot*lane.spacing+(rng()*2-1)*JITTER;
         if(p<next.from||p>next.to||p>=old.from&&p<=old.to||Math.abs(p-center)<TRAFFIC_BEHIND)continue;
-        const occupants=retained.filter(v=>v.direction===lane.direction&&occupiesLane(v,lane.lane));
+        const occupants=[...retained,...this.transit.motorway].filter(v=>v.direction===lane.direction&&occupiesLane(v,lane.lane));
         if(occupants.length<MAX_PER_LANE&&occupants.every(v=>Math.abs(v.progress-p)>=lane.spacing*.7))retained.push(this.makeVehicle(i,p,slot));
       }
     }
@@ -194,11 +204,11 @@ export class Traffic {
   activeVehicles(): TrafficVehicle[] { return this.streams.flat(); }
 
   /** Shared scene and collision fleet, with a separate station budget. */
-  allVehicles(): TrafficVehicle[] { return [...this.activeVehicles(), ...this.stations.vehicles,...this.oppositeStations.vehicles, ...this.rural.vehicles, ...this.village.vehicles, ...this.garage.vehicles]; }
+  allVehicles(): TrafficVehicle[] { return [...this.activeVehicles(), ...this.stations.vehicles,...this.oppositeStations.vehicles, ...this.rural.vehicles, ...this.village.vehicles, ...this.garage.vehicles, ...this.transit.vehicles, ...this.city.vehicles, ...this.cityTransit.vehicles, ...this.cityParking.vehicles]; }
   sampleScene(progress: number): TrafficVehicle[] {
     if (!Number.isFinite(progress)) return [];
     const {from,to}=trafficWindow(progress,this.direction);
-    return [...this.sample(progress), ...[...this.stations.vehicles,...this.oppositeStations.vehicles,...this.rural.vehicles,...this.village.vehicles,...this.garage.vehicles].filter(v=>v.progress>=from && v.progress<=to)];
+    return [...this.sample(progress), ...[...this.stations.vehicles,...this.oppositeStations.vehicles,...this.rural.vehicles,...this.village.vehicles,...this.garage.vehicles, ...this.transit.vehicles,...this.city.vehicles,...this.cityTransit.vehicles,...this.cityParking.vehicles].filter(v=>v.progress>=from && v.progress<=to)];
   }
 
   /** Request a breakdown for an existing motorway vehicle. Also used by the
@@ -233,6 +243,9 @@ export class Traffic {
 
   /** Clear nearby traffic on explicit player recovery, not during normal driving. */
   clearNear(progress: number): void {
+    this.city.clearNear(progress);
+    this.cityTransit.clearNear(progress);
+    this.cityParking.clearNear(progress);
     this.rural.clearNear(progress);
     this.village.clearNear(progress);
     this.streams = this.streams.map(lane => lane.filter(v => Math.abs(v.progress - progress) > 20));
@@ -241,7 +254,11 @@ export class Traffic {
   /** Kinematic traffic reacts to a physical player contact without simulating a second rigid body. */
   reportContact(id: string): void {
     this.stations.reportContact(id); this.oppositeStations.reportContact(id);
+    this.city.reportContact(id);
+    this.cityTransit.reportContact(id);
+    this.cityParking.reportContact(id);
     this.rural.reportContact(id);
+    this.transit.reportContact(id);
     this.village.reportContact(id);
     this.garage.reportContact(id);
     this.streams = this.streams.map(lane => lane.map(v => v.id === id
@@ -261,14 +278,14 @@ export class Traffic {
     let ahead: Leader | undefined, behind: Follower | undefined, rearGap = Infinity, rearSpeed = 0;
     let rearCar: TrafficVehicle | undefined;
     const d = car.direction;
-    for (const other of [...cars, ...this.stations.merging,...this.oppositeStations.merging, ...this.rural.merging]) {
+    for (const other of [...cars, ...this.stations.merging,...this.oppositeStations.merging, ...this.rural.merging, ...this.transit.motorway]) {
       if (other.id === car.id || other.direction !== d || !occupiesLane(other, lane)) continue;
       const separation = d * (other.progress - car.progress), gap = Math.abs(separation) - halfLength(car) - halfLength(other);
       if (separation >= 0) { if (!ahead || gap < ahead.gap) ahead = { gap, speed: other.speed }; }
       else if (gap < rearGap) { rearGap = gap; rearSpeed = other.speed; rearCar = other; }
     }
     if (player && this.playerInLane(car, lane, player)) {
-      const separation = d * (player.progress - car.progress), gap = Math.abs(separation) - halfLength(car) - 1.85;
+      const separation = d * (player.progress - car.progress), gap = Math.abs(separation) - halfLength(car) - (player.halfLength??1.85);
       if (separation >= 0) { if (!ahead || gap < ahead.gap) ahead = { gap, speed: d * player.speed }; }
       else if (gap < rearGap) { rearGap = gap; rearSpeed = d * player.speed; rearCar = undefined; }
     }
@@ -308,14 +325,18 @@ export class Traffic {
     }
     let cars = this.activeVehicles();
     this.garage.step(player?.garagePlayer,STEP,[...this.rural.vehicles,...this.village.vehicles,...cars]);
-    this.village.step(player,this.rural.vehicles,this.time,this.weatherRisk,this.garage.blocksVillageAccess);
-    const rural = this.rural.step(player,cars,this.time,this.weatherRisk,center,this.village.blockedRoute);
+    this.village.step(player,[...this.rural.vehicles,...this.transit.vehicles],this.time,this.weatherRisk,this.garage.blocksVillageAccess);
+    const rural = this.rural.step(player,cars,this.time,this.weatherRisk,center,this.village.blockedRoute,this.transit.vehicles);
     cars = cars.filter(v=>!rural.taken.has(v.id));cars.push(...rural.merged);
     if (player) {
-      cars.push(...this.stations.step(player,cars,cars.length+this.rural.transferCount<MAX_TRAFFIC&&!this.oppositeStations.merging.length,this.weatherRisk));
-      cars.push(...this.oppositeStations.step(player,cars,cars.length+this.rural.transferCount<MAX_TRAFFIC&&!this.stations.merging.length,this.weatherRisk));
+      cars.push(...this.stations.step(player,[...cars,...this.transit.motorway],cars.length+this.rural.transferCount<MAX_TRAFFIC&&!this.oppositeStations.merging.length,this.weatherRisk));
+      cars.push(...this.oppositeStations.step(player,[...cars,...this.transit.motorway],cars.length+this.rural.transferCount<MAX_TRAFFIC&&!this.stations.merging.length,this.weatherRisk));
     }
-    const merging = [...this.stations.merging,...this.oppositeStations.merging,...this.rural.merging];
+    this.city.step(player,this.time,this.weatherRisk,[...this.cityTransit.vehicles,...this.cityParking.vehicles]);
+    this.cityTransit.step(player,this.time,this.weatherRisk,[...this.city.vehicles,...this.cityParking.vehicles]);
+    this.cityParking.step(player,[...this.city.vehicles,...this.cityTransit.vehicles]);
+    this.transit.step(this.time,player,[...cars,...this.rural.vehicles,...this.village.vehicles,...this.stations.vehicles,...this.oppositeStations.vehicles,...this.cityTransit.vehicles],this.weatherRisk,this.village.blockedRoute);
+    const merging = [...this.stations.merging,...this.oppositeStations.merging,...this.rural.merging,...this.transit.motorway];
     // One incident at a time, ahead of the player, never while changing lanes.
     // Separate seeded stream keeps dry traffic and existing driver RNG unchanged.
     if (player && weather && this.ticks % 60 === 0 && this.ticks >= this.nextSkidTick && !cars.some(v => v.skid || v.breakdown)) {
@@ -370,7 +391,7 @@ export class Traffic {
           }
           if (player && this.playerInLane(car, lane, player)) {
             const separation = d * (player.progress - car.progress);
-            const gap = separation - halfLength(car) - 1.85;
+            const gap = separation - halfLength(car) - (player.halfLength??1.85);
             if (separation > 0 && (!leader || gap < leader.gap)) leader = { gap, speed: d * player.speed };
           }
           acceleration = Math.min(acceleration, driverAcceleration(profile, car.speed, leader));
@@ -429,7 +450,7 @@ export class Traffic {
       const lane = LANES[i];
       for (const edge of [from, to]) {
         if (retained.length >= MAX_TRAFFIC - this.rural.transferCount - (merging.length ? 1 : 0)) break;
-        const occupants = retained.filter(v => v.direction === lane.direction && occupiesLane(v, lane.lane));
+        const occupants = [...retained,...this.transit.motorway].filter(v => v.direction === lane.direction && occupiesLane(v, lane.lane));
         if (occupants.length < MAX_PER_LANE && occupants.every(v => Math.abs(v.progress - edge) >= lane.spacing)) retained.push(this.makeVehicle(i, edge));
       }
     }

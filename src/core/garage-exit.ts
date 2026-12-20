@@ -59,17 +59,39 @@ function sections(r:RuralRoute):Section[] {
   const out=[...branchArc(r,false),...branchArc(r,true)],l=garageExitLayout(r);
   const starts=[false,true].map(s=>villageGarage(r,s).progress+EXIT_CURVE);
   const first=Math.min(...starts);
-  const at=(p:number,i:number)=>band(p,branchCenter(r,!!i,p),EXIT_HALF,Y);
+  const at=(p:number,i:number)=>{
+    const x=branchCenter(r,!!i,p);
+    // Longitudinal slices are not perpendicular on the diagonal branch.
+    // Expand their horizontal width to preserve the actual tunnel clearance.
+    const slope=branchCenter(r,!!i,p+.05)-branchCenter(r,!!i,p-.05);
+    return band(p,x,EXIT_HALF*Math.hypot(1,slope/.1),Y);
+  };
   for(let p=first;p<l.join;p++){
     const q=p+1,active=[0,1].filter(i=>p>=starts[i]);
-    const aa=active.map(i=>at(p,i)).sort((a,b)=>a.left-b.left),bb=active.map(i=>at(q,i)).sort((a,b)=>a.left-b.left);
-    if(aa.length===2&&(aa[1].left<=aa[0].right||bb[1].left<=bb[0].right)){
-      out.push({a:{...aa[0],right:Math.max(...aa.map(a=>a.right))},b:{...bb[0],right:Math.max(...bb.map(a=>a.right))},leftWall:true,rightWall:true,roof:true,surface:false});
-    }else for(let i=0;i<aa.length;i++)out.push({a:aa[i],b:bb[i],leftWall:true,rightWall:true,roof:true,surface:false});
+    const aa=active.map(i=>at(p,i)),bb=active.map(i=>at(q,i));
+    const emit=(a:ExitSlice,b:ExitSlice)=>out.push({a,b,leftWall:true,rightWall:true,roof:true,surface:false});
+    if(aa.length!==2){for(let i=0;i<aa.length;i++)emit(aa[i],bb[i]);continue;}
+    // Split precisely wherever two interpolated edges meet. A union made
+    // only at whole-metre samples can create a transverse wall or a gap
+    // when the two corridors first touch or swap lateral order.
+    const cuts=[0,1];
+    for(const a of ['left','right'] as const)for(const b of ['left','right'] as const){
+      const d0=aa[0][a]-aa[1][b],d1=bb[0][a]-bb[1][b];
+      if(d0*d1<0)cuts.push(d0/(d0-d1));
+    }
+    cuts.sort((a,b)=>a-b);
+    const interpolate=(i:number,t:number):ExitSlice=>({left:aa[i].left+(bb[i].left-aa[i].left)*t,right:aa[i].right+(bb[i].right-aa[i].right)*t,progress:p+t,y:Y});
+    const union=(v:ExitSlice[])=>({...v[0],left:Math.min(...v.map(a=>a.left)),right:Math.max(...v.map(a=>a.right))});
+    for(let i=1;i<cuts.length;i++){
+      const u=cuts[i-1],v=cuts[i];if(v-u<1e-8)continue;
+      const a=[interpolate(0,u),interpolate(1,u)],b=[interpolate(0,v),interpolate(1,v)],m=[interpolate(0,(u+v)/2),interpolate(1,(u+v)/2)];
+      if(Math.max(m[0].left,m[1].left)<=Math.min(m[0].right,m[1].right))emit(union(a),union(b));
+      else for(let j=0;j<2;j++)emit(a[j],b[j]);
+    }
   }
   const shared=(p:number):ExitSlice=>{
     if(p>=l.portal){const b=garageExitRampBand(p,r)!;return {left:worldX(p,b[0]),right:worldX(p,b[1]),progress:p,y:0};}
-    return band(p,worldX(p,OFFSET),EXIT_HALF,Y*(1-rampSmooth((p-l.join)/(l.portal-l.join))));
+    return band(p,worldX(p,OFFSET),EXIT_HALF*Math.hypot(1,(worldX(p+.05,OFFSET)-worldX(p-.05,OFFSET))/.1),Y*(1-rampSmooth((p-l.join)/(l.portal-l.join))));
   };
   for(let p=l.join;p<l.end;p++){
     const a=shared(p),b=shared(p+1),surface=p>=l.portal;
@@ -86,9 +108,9 @@ export interface ExitHole {left:number;right:number;from:number;to:number}
 export function garageExitHoles(from:number,to:number):ExitHole[] {
   const out:ExitHole[]=[];
   for(const r of ruralRoutes(from,to))for(const s of sections(r)){
-    if(s.roof||s.surface)continue;
+    if(s.roof||s.surface&&s.a.progress>=garageExitLayout(r).portal+4)continue;
     const b=bounds(s);if(b.to<=from||b.from>=to)continue;
-    out.push({...b,left:b.left-.45,right:b.right+.45});
+    out.push({...b,left:b.left-1,right:b.right+1});
   }
   return out;
 }

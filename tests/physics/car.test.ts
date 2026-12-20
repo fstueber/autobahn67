@@ -1,3 +1,5 @@
+import { cityBusRoute, atCityBusStop } from '../../src/core/city-transit.ts';
+import { city, cityBoxes } from '../../src/core/city.ts';
 import { garageExitLayout, garageExitPath } from "../../src/core/garage-exit.ts";
 import { motorwayTunnel, tunnelChunkIndices } from '../../src/core/tunnel.ts';
 import { villageGarage, garagePoint, garageFloor, garageRamps, rampHeight } from "../../src/core/garage.ts";
@@ -614,3 +616,65 @@ test('B5 exit suspension remains supported underground, on the ascent and at the
     assert.equal(car.telemetry.offroad,false);
   }
 }));
+
+test('bus chassis uses shared suspension and open doors override accelerator',()=>{
+  const bus=new Car(90,'bus');
+  try {advance(bus,1);assert.equal(bus.groundedWheels,4);assert.equal(bus.profile.halfLength,6);bus.doorsHeld=true;advance(bus,2,gas);assert.ok(bus.telemetry.speed<1);bus.doorsHeld=false;advance(bus,3,gas);assert.ok(bus.telemetry.speed>5);}
+  finally {bus.dispose();}
+});
+
+test('party tunnel wall contacts do not obstruct either branch or the portal transition',()=>{
+  const r=ruralRoute(0),l=garageExitLayout(r);
+  for(const scenic of [false,true])withCar(car=>{
+    const path=garageExitPath(r,scenic);
+    const samples=path.map((p,i)=>({p,i})).filter(({p,i})=>i>0&&i<path.length-1&&(
+      p.progress<l.join&&i%20===0||p.progress>=l.join&&p.progress<l.portal+6&&(p.progress%30===0||Math.abs(p.progress-l.portal)<=4)));
+    for(const {p,i} of samples){
+      const a=path[i-1],b=path[i+1],yaw=-Math.atan2(b.x-a.x,b.progress-a.progress);
+      car.body.setTranslation({x:p.x,y:p.y+.75,z:car.worldOrigin-p.progress},true);
+      car.body.setRotation({x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)},true);
+      car.body.setLinvel({x:0,y:0,z:0},true);car.body.setAngvel({x:0,y:0,z:0},true);
+      for(let j=0;j<Math.round(.5/STEP);j++){car.step(brake);assert.equal(car.facilityContact,false,`wall at ${p.progress}`);}
+      assert.equal(car.recoveryCount,0);assert.equal(car.groundedWheels,4);
+    }
+  });
+});
+
+
+test('city streets beyond the old terrain edge support the car and prevent recovery',()=>{
+  for(const side of [-1,1] as const)withCar(car=>{
+    const c=city(0,side),x=side===1?c.columns[2]:c.columns[1],p=c.progress-45;
+    car.body.setTranslation({x:x+2.35,y:.75,z:car.worldOrigin-p},true);
+    car.body.setLinvel({x:0,y:0,z:0},true);advance(car,1);
+    assert.equal(car.recoveryCount,0);assert.equal(car.groundedWheels,4);assert.equal(car.telemetry.offroad,false);
+    advance(car,1,{...gas,throttle:.3});assert.equal(car.recoveryCount,0);assert.equal(car.telemetry.offroad,false);
+  });
+});
+test('city building walls have solid collision geometry',()=>withCar(car=>{
+  const c=city(0,1),b=cityBoxes(c).find(b=>b.solid&&b.id.includes(':tower:'))!;
+  const p=b.progress-b.length/2-5;
+  car.body.setTranslation({x:b.x,y:.75,z:car.worldOrigin-p},true);
+  car.body.setLinvel({x:0,y:0,z:-5},true);advance(car,1.3,neutral);
+  assert.ok(car.progress<b.progress-b.length/2+1);assert.equal(car.recoveryCount,0);
+}));
+
+test('city bus spawns and recovers at its designated stop with ground support',()=>{
+  for(const side of [-1,1] as const){
+    const stop=cityBusRoute(0,side).stops[0],bus=new Car(90,'bus',stop);
+    try{advance(bus,1,brake);assert.equal(bus.groundedWheels,4);const p=bus.body.translation(),q=bus.body.rotation();
+      assert.ok(atCityBusStop({x:p.x,progress:bus.progress,y:p.y,yaw:Math.atan2(2*(q.w*q.y+q.x*q.z),1-2*(q.y*q.y+q.z*q.z)),speed:bus.telemetry.speed/3.6},stop));
+      bus.reset();assert.ok(Math.abs(bus.progress-stop.progress)<.01);assert.ok(Math.abs(bus.body.translation().x-stop.x)<.01);
+    }finally{bus.dispose();}
+  }
+});
+
+test('double-decker uses taller physical chassis and retains the city-stop door interlock',()=>{
+  const stop=cityBusRoute(0,1).stops[0],bus=new Car(90,'bus',stop,true);
+  try{advance(bus,1,brake);assert.equal(bus.groundedWheels,4);assert.equal(bus.profile.doubleDecker,true);
+    const p=bus.body.translation(),q=bus.body.rotation();
+    assert.ok(atCityBusStop({x:p.x,progress:bus.progress,y:p.y,yaw:Math.atan2(2*(q.w*q.y+q.x*q.z),1-2*(q.y*q.y+q.z*q.z)),speed:bus.telemetry.speed/3.6},stop));
+    bus.doorsHeld=true;advance(bus,2,gas);assert.ok(bus.telemetry.speed<1);
+    bus.doorsHeld=false;advance(bus,2,gas);assert.ok(bus.telemetry.speed>2);
+    bus.reset();assert.ok(Math.abs(bus.progress-stop.progress)<.01);
+  }finally{bus.dispose();}
+});

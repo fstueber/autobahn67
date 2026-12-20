@@ -81,7 +81,7 @@ function tractor(): Part[] {
     ...wheels(.96, .76, 1.25, .76, .56), ...wheels(.89, .46, -1.45, .46, .35),
   ];
 }
-const MODELS: Record<VehicleKind, Part[]> = { sedan: passenger(false), hatchback: passenger(true), truck: truck(), tractor: tractor() };
+const MODELS: Record<VehicleKind, Part[]> = { sedan: passenger(false), hatchback: passenger(true), truck: truck(), tractor: tractor(), bus: [] };
 
 /** A tapered passenger window volume instead of a completely rectangular cabin. */
 function glassGeometry(): THREE.BufferGeometry {

@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#17222c" />
   <meta name="description" content="A mobile-first Autobahn driving adventure." />
-  <title>Autobahn Unlimited — Open Road</title>
+  <title>TrafficWorld — Open Road</title>
   <link rel="stylesheet" href="/src/styles.css" />
 </head>
 <body>
-  <main id="game" aria-label="Autobahn Unlimited driving game">
+  <main id="game" aria-label="TrafficWorld driving game">
     <div id="view"></div>
     <canvas id="windscreen-effects" aria-hidden="true" hidden></canvas>
     <div class="mirrors" aria-label="Live driving mirrors">
@@ -42,14 +42,14 @@
             <div class="fuel-heading"><span id="fuel-status">FUEL</span><strong><span id="fuel-litres">12.0</span> L</strong></div>
         <div id="fuel-gauge" class="fuel-gauge" role="meter" aria-label="Fuel remaining" aria-valuemin="0" aria-valuemax="50" aria-valuenow="12" aria-valuetext="12 of 50 litres"><div id="fuel-fill"></div></div>
           </div>
-          <span id="mini-warning" class="mini-warning" role="status" hidden></span>
+          <span id="bus-summary" class="mini-warning" hidden></span><span id="mini-warning" class="mini-warning" role="status" hidden></span>
         </div>
-        <button id="more" class="more-button" type="button" aria-label="More controls" aria-controls="more-panel" aria-expanded="false" title="More controls"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg><span>More</span></button>
+        <button id="bus-doors" class="more-button" type="button" aria-label="Bus doors" aria-pressed="false" hidden>DOORS</button><button id="more" class="more-button" type="button" aria-label="More controls" aria-controls="more-panel" aria-expanded="false" title="More controls"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg><span>More</span></button>
         <button class="pedal brake" id="brake" type="button" aria-label="Brake"><span class="pedal-grip"></span><b>BRAKE</b></button>
         <button class="pedal gas" id="gas" type="button" aria-label="Accelerator"><span class="pedal-grip"></span><b>GAS</b></button>
       </div>
       <section id="more-panel" class="more-panel" aria-label="Additional vehicle controls" hidden>
-        <div class="vehicle-controls" data-bank="closed">
+        <section id="bus-info" class="reading-grid" hidden aria-label="Bus service"><span id="bus-line">Line 201</span><strong id="bus-destination"></strong><span>Next stop</span><strong id="bus-next"></strong><span>Passengers</span><strong id="bus-passengers"></strong><span>Schedule</span><strong id="bus-schedule"></strong><span>Service</span><strong id="bus-stats"></strong><span>Doors</span><strong id="bus-status"></strong></section><div class="vehicle-controls" data-bank="closed">
           <div class="vehicle-tabs" role="group" aria-label="Vehicle control groups">
             <button type="button" id="quick-panel-tab" aria-controls="quick-bank" aria-expanded="false" aria-pressed="false">Quick</button>
             <button type="button" id="drive-panel-tab" aria-controls="drive-bank" aria-expanded="false" aria-pressed="false">Drive</button>
@@ -101,7 +101,7 @@
           <summary>Navigation map</summary>
           <label for="navigation-target">Destination</label>
           <select id="navigation-target"><option value="">No destination</option></select>
-          <svg viewBox="0 0 360 146" role="img" aria-label="Schematic map of both Autobahn carriageways, interchange and rural routes"></svg>
+          <svg viewBox="0 -48 360 200" role="img" aria-label="Schematic map of both Autobahn carriageways, interchange, city and rural routes"></svg>
           <div data-navigation-status></div>
           <small>Map is schematic · not turn-by-turn guidance</small>
         </details>
@@ -127,11 +127,11 @@
 
     <section id="walk-ui" class="walk-ui" aria-label="Walking controls" hidden>
       <div class="walk-info"><strong id="walk-location">Service area</strong><span id="walk-product" hidden></span><span id="walk-hint">Walk to the kiosk · Drag the view to look around</span></div>
-      <div class="walk-row"><div class="walk-pad" role="group" aria-label="Walk"><button data-walk="forward" aria-label="Walk forward">↑</button><button data-walk="left" aria-label="Walk left">←</button><button data-walk="back" aria-label="Walk backward">↓</button><button data-walk="right" aria-label="Walk right">→</button></div><button id="enter-car" disabled>Enter car</button><button id="walk-pause">Pause</button></div>
+      <div id="station-lift" hidden><label>Lift <select id="station-lift-level"><option value="0">Station hall</option><option value="1">B1</option><option value="2">B2</option><option value="3">B3</option><option value="4">B4</option><option value="5">B5</option></select></label> <button id="station-lift-go">Go</button></div><button id="train-action" hidden>Board train</button><div class="walk-row"><div class="walk-pad" role="group" aria-label="Walk"><button data-walk="forward" aria-label="Walk forward">↑</button><button data-walk="left" aria-label="Walk left">←</button><button data-walk="back" aria-label="Walk backward">↓</button><button data-walk="right" aria-label="Walk right">→</button></div><button id="enter-car" disabled>Enter car</button><button id="walk-pause">Pause</button></div>
     </section>
-    <section id="walk-paused" class="overlay" aria-label="Walking paused" hidden><div class="menu"><h2>Taking a break</h2><p>Return to your car to continue driving.</p><button id="walk-resume">Resume walking</button></div></section>
+    <section id="walk-paused" class="overlay" aria-label="Walking paused" hidden><div class="menu"><h2>Taking a break</h2><p>Resume your walk or train journey.</p><button id="walk-resume">Resume walking</button></div></section>
     <section class="overlay" id="overlay" aria-label="Game menu">
-      <div class="menu"><div class="eyebrow">DRIVING EXPERIENCE / VERSION 0.4.27 · NEON GARAGE EXITS</div><h1 id="menu-title">The road<br/>is yours<span>.</span></h1><p id="menu-text">Explore both Autobahn carriageways, illuminated tunnels, connected overpasses, continuous Landstraße routes and neon-lit underground exits. Check your mirrors, manage your fuel and visit service areas.</p><button id="start" type="button" disabled>Preparing your car…</button><button id="reset" type="button" hidden aria-label="Return to road" title="Return to road">Return to road</button><button id="assistance" type="button" hidden>Roadside assistance · +5 L</button><button id="repair" type="button" hidden>Emergency repair</button><section id="pump-panel" class="pump-panel" hidden aria-labelledby="pump-title">
+      <div class="menu"><div class="eyebrow">TRAFFICWORLD / VERSION 0.4.42 · RAIL TRANSFERS</div><h1 id="menu-title">TrafficWorld<span>.</span></h1><p id="menu-text">Explore both Autobahn carriageways, illuminated tunnels, connected overpasses, busy city districts, six-track city stations with walkable platforms and rideable trains, and five-level underground garages. Check your mirrors, manage your fuel and visit service areas.</p><label id="vehicle-choice" class="vehicle-choice">Vehicle <select id="vehicle-kind"><option value="car">Balu · Car</option><option value="bus">Regional bus · Line 201</option><option value="city-301">City bus · 301 Oststadt</option><option value="city-302">City bus · 302 Weststadt</option><option value="double-301">Double-decker · 301 Oststadt</option><option value="double-302">Double-decker · 302 Weststadt</option><option value="articulated-301">Articulated bus (experimental) · 301 Oststadt</option><option value="articulated-302">Articulated bus (experimental) · 302 Weststadt</option></select></label><button id="start" type="button" disabled>Preparing your car…</button><button id="reset" type="button" hidden aria-label="Return to road" title="Return to road">Return to road</button><button id="assistance" type="button" hidden>Roadside assistance · +5 L</button><button id="repair" type="button" hidden>Emergency repair</button><section id="pump-panel" class="pump-panel" hidden aria-labelledby="pump-title">
           <h2 id="pump-title">Petrol pump</h2><p id="pump-message" role="status"></p>
           <div id="pump-controls" hidden><div class="pump-meters"><div><small>DELIVERED</small><strong><span id="pump-delivered">0.00</span> L</strong></div><div><small>TANK</small><strong><span id="pump-tank">12.0</span> / 50 L</strong></div></div>
           <progress id="pump-progress" max="1" value="0" aria-label="Refuelling progress"></progress>

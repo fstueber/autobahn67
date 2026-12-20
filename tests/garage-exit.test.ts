@@ -8,7 +8,7 @@ import { eastThroughBand, interchange, countryRoad } from '../src/core/interchan
 import { roadOffset, ROAD_HALF, LANE_WIDTH } from '../src/core/driving.ts';
 import { roadSurface, outsideRecoveryBounds } from '../src/core/road-network.ts';
 import { guardrailSpans, GUARDRAIL_OFFSETS, roadX } from '../src/core/guardrails.ts';
-import { groundRectangles } from '../src/core/terrain-holes.ts';
+import { groundRectangles, groundSurfaceMesh } from '../src/core/terrain-holes.ts';
 import { clearSceneryX, sceneryObstructsRoad } from '../src/core/terrain-clearance.ts';
 import { rainSheltersNear, rainSheltered } from '../src/core/rain-shelter.ts';
 const mid=(b:readonly [number,number])=>(b[0]+b[1])/2;
@@ -93,5 +93,42 @@ test('new navigation paths are finite and extension signs remain off the road',(
     const r=ruralRoute(id);
     for(const road of ['east-through','garage-exit'] as const)assert.ok(!mapPath(r,road).includes('NaN'));
     for(const s of extensionSigns(r.exit,r.merge))assert.equal(roadSurface(s.progress,s.offset),'grass',JSON.stringify(s));
+  }
+});
+
+
+test('both B5 exit paths retain clearance from every physical wall through the branch union',()=>{
+  // Check actual wall triangles rather than surface classification alone.
+  for(let id=-20;id<=20;id++){
+    const r=ruralRoute(id),m=garageExitMesh(r.exit,r.merge,r.exit,'walls'),segments:number[][]=[];
+    for(let i=0;i<m.vertices.length;i+=12){
+      const v=m.vertices,k=v[i+4]===v[i+1]?3:6;
+      segments.push([v[i],r.exit-v[i+2],v[i+k],r.exit-v[i+k+2],v[i+1]]);
+    }
+    for(const scenic of [false,true])for(const p of garageExitPath(r,scenic)){
+      for(const [x,z,u,w,y] of segments){
+        if(Math.abs(y-p.y)>1||p.progress<Math.min(z,w)-3||p.progress>Math.max(z,w)+3)continue;
+        const dx=u-x,dz=w-z,len=dx*dx+dz*dz;
+        if(len<1e-8)continue;
+        const t=Math.max(0,Math.min(1,((p.x-x)*dx+(p.progress-z)*dz)/len));
+        const distance=Math.hypot(p.x-x-t*dx,p.progress-z-t*dz);
+        assert.ok(distance>=3,`wall clearance ${distance} on route ${id}/${scenic} at ${p.progress}`);
+      }
+    }
+  }
+});
+
+test('excavated terrain has only horizontal ground faces and a clear portal transition',()=>{
+  for(const id of [-10,0,10]){
+    const r=ruralRoute(id),l=garageExitLayout(r),from=l.portal-180,to=l.portal+180,holes=garageExitHoles(from,to);
+    const m=groundSurfaceMesh(from,to,-500,500,holes,l.portal),rebased=groundSurfaceMesh(from,to,-500,500,holes,l.portal+2048);
+    assert.ok(m.indices.length>0);assert.deepEqual(m.indices,rebased.indices);
+    for(let i=0;i<m.vertices.length;i+=3){assert.equal(m.vertices[i+1],0);assert.ok(Math.abs(rebased.vertices[i+2]-m.vertices[i+2]-2048)<.001);}
+    for(let i=0;i<m.indices.length;i+=3){const [a,b,c]=[0,1,2].map(n=>m.indices[i+n]*3),v=m.vertices;assert.ok((v[b+2]-v[a+2])*(v[c]-v[a])-(v[b]-v[a])*(v[c+2]-v[a+2])>0);}
+    const path=garageExitPath(r,false),rectangles=groundRectangles(from,to,-500,500,holes);
+    for(const p of path.filter(p=>p.progress>=l.portal-4&&p.progress<l.portal+4)){
+      assert.ok(!rectangles.some(h=>p.x>h.left&&p.x<h.right&&p.progress>=h.from&&p.progress<h.to));
+      assert.ok(garageExitAt(p.progress,p.x,p.y+.65));
+    }
   }
 });

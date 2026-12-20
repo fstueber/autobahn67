@@ -1,3 +1,7 @@
+import { cityFlyoverAt, cityParkingAt } from '../core/city.ts';
+import { cityStationGarageAt } from '../core/city-station.ts';
+import { ArticulatedRear } from './articulated-bus.ts';
+import { vehicleProfile, type VehicleKind, type VehicleProfile } from '../core/vehicle.ts';
 import { GarageExitColliders } from './garage-exit-colliders.ts';
 import { garageExitAt } from '../core/garage-exit.ts';
 import { TunnelColliders } from './tunnel-colliders.ts';
@@ -17,7 +21,7 @@ import { ServiceColliders } from './service-colliders.ts';
 import { roadSurface, outsideRecoveryBounds } from '../core/road-network.ts';
 import { VehicleCondition } from '../core/condition.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { LANE_WIDTH, OPPOSITE_CENTER, automaticGear, brakeImpulse, engineRpm, MAX_SPEED, normalizeControls, resistanceForce, roadCenter, roadOffset, roadSlope, SHIFT_CUT, SHIFT_INTERVAL, smoothSteering, STEP, steeringAngle, VEHICLE_MASS, WHEELBASE, WHEEL_RADIUS } from '../core/driving.ts';
+import { LANE_WIDTH, OPPOSITE_CENTER, automaticGear, brakeImpulse, engineRpm, normalizeControls, resistanceForce, roadCenter, roadOffset, roadSlope, SHIFT_CUT, SHIFT_INTERVAL, smoothSteering, STEP, steeringAngle, VEHICLE_MASS, WHEEL_RADIUS } from '../core/driving.ts';
 import { ASSISTANCE_FUEL, FuelTank, STARTING_FUEL } from '../core/fuel.ts';
 import { freeEngineRpm, REVERSE_SPEED, VehicleOperation } from '../core/operation.ts';
 import type { OperationResult, Selector } from '../core/operation.ts';
@@ -31,6 +35,7 @@ export class Car {
   readonly world: RAPIER.World;
   readonly body: RAPIER.RigidBody;
   private readonly chassis: RAPIER.Collider;
+  readonly rear?:ArticulatedRear;
   private readonly trafficColliders: TrafficColliders;
   private readonly guardrails: GuardrailColliders;
   private readonly facilities: ServiceColliders;
@@ -59,8 +64,14 @@ export class Car {
   private readonly operation: VehicleOperation;
   private readonly condition = new VehicleCondition();
   telemetry: Telemetry;
-  constructor(initialFuel = STARTING_FUEL) {
-    this.fuel = new FuelTank(initialFuel);
+  readonly profile: Readonly<VehicleProfile>;
+  doorsHeld = false;
+  private readonly spawn?: {x:number;progress:number;yaw:number};
+  constructor(initialFuel = STARTING_FUEL, kind: VehicleKind = 'car', spawn?: {x:number;progress:number;yaw:number}, doubleDecker=false,articulated=false) {
+    this.spawn=spawn;
+    this.profile = vehicleProfile(kind,doubleDecker,articulated);
+    const spec = this.profile;
+    this.fuel = new FuelTank(initialFuel, kind === 'bus' ? 150 : undefined);
     this.operation = new VehicleOperation(!this.fuel.empty);
     this.telemetry = { speed: 0, rpm: this.operation.telemetry.running ? 850 : 0, gear: 1, distance: 0, steer: 0, offroad: false, fuel: this.fuel.telemetry, operation: this.operation.telemetry, condition: this.condition.telemetry };
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
@@ -68,9 +79,9 @@ export class Car {
     // Ground-level roads share a flat collider; overpasses stream separate decks.
     this.garages = new GarageColliders(this.world);
     this.garageExits = new GarageExitColliders(this.world);
-    this.body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.75, 0)
+    this.body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, spec.spawnY, 0)
       .setCcdEnabled(true).setLinearDamping(0).setAngularDamping(0.7).setCanSleep(false));
-    this.chassis = this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.88, 0.30, 1.85).setMass(VEHICLE_MASS).setRestitution(0), this.body);
+    this.chassis = this.world.createCollider(RAPIER.ColliderDesc.cuboid(spec.halfWidth, spec.halfHeight, spec.halfLength).setMass(spec.mass).setRestitution(0), this.body);
     this.trafficColliders = new TrafficColliders(this.world);
     this.guardrails = new GuardrailColliders(this.world);
     this.facilities = new ServiceColliders(this.world);
@@ -81,16 +92,17 @@ export class Car {
     // In Rapier 0.18.2 this is an unusual setter name, not a method.
     this.wheels.setIndexForwardAxis = 2;
     // +Y contact normal crossed with +X axle gives -Z forward traction.
-    for (const z of [-WHEELBASE / 2, WHEELBASE / 2]) for (const x of [-0.76, 0.76]) {
-      this.wheels.addWheel({ x, y: -0.12, z }, { x: 0, y: -1, z: 0 }, { x: 1, y: 0, z: 0 }, 0.36, WHEEL_RADIUS);
+    for (const z of [-spec.wheelbase / 2, spec.wheelbase / 2]) for (const x of [-spec.trackHalf, spec.trackHalf]) {
+      this.wheels.addWheel({ x, y: spec.wheelY, z }, { x: 0, y: -1, z: 0 }, { x: 1, y: 0, z: 0 }, 0.36, spec.wheelRadius);
       const i = this.wheels.numWheels() - 1;
       this.wheels.setWheelSuspensionStiffness(i, 42);
       this.wheels.setWheelSuspensionCompression(i, 4.5);
       this.wheels.setWheelSuspensionRelaxation(i, 5.5);
       this.wheels.setWheelMaxSuspensionTravel(i, 0.20);
       this.wheels.setWheelFrictionSlip(i, 3.2);
-      this.wheels.setWheelMaxSuspensionForce(i, 11000);
+      this.wheels.setWheelMaxSuspensionForce(i, 11000 * spec.mass / VEHICLE_MASS);
     }
+    if(spec.articulated)this.rear=new ArticulatedRear(this.world,this.body);
     this.reset(true);
     // Initialize collider positions/broad phase before the first suspension raycast.
     this.world.step();
@@ -101,7 +113,7 @@ export class Car {
   get groundedWheels(): number {
     let count = 0;
     for (let i = 0; i < 4; i++) if (this.wheels.wheelIsInContact(i)) count++;
-    return count;
+    return count+(this.rear?.groundedWheels??0);
   }
   reset(initial = false): void {
     if (!initial) this.recoveryCount++;
@@ -109,7 +121,7 @@ export class Car {
     this.guardrailContact = false; this.guardrails.clearContact();
     this.facilityContact = false; this.facilities.clearContact(); this.bridges.clearContact(); this.tunnels.clearContact(); this.garages.clearContact(); this.garageExits.clearContact();
     this.trafficColliders.sync([], this.origin, this.progress);
-    const s = initial ? 0 : this.progress;
+    const s = this.spawn?.progress ?? (initial ? 0 : this.progress);
     this.guardrails.sync(s, this.origin);
     this.facilities.sync(s, this.origin);
     this.bridges.sync(s,this.origin);
@@ -118,12 +130,13 @@ export class Car {
     this.garageExits.sync(s,this.origin);
     const slope = roadSlope(s), old=this.body.translation();
     const opposite=!initial&&roadOffset(old.x,s)<OPPOSITE_CENTER/2;
-    const heading = -Math.atan(slope)+(opposite?Math.PI:0);
+    const heading = this.spawn?.yaw ?? (-Math.atan(slope)+(opposite?Math.PI:0));
     const lane=opposite?OPPOSITE_CENTER-LANE_WIDTH:LANE_WIDTH;
-    this.body.setTranslation({ x: roadCenter(s) + lane * Math.hypot(1, slope), y: 0.75, z: this.origin - s }, true);
+    this.body.setTranslation({ x: this.spawn?.x ?? (roadCenter(s) + lane * Math.hypot(1, slope)), y: this.profile.spawnY, z: this.origin - s }, true);
     this.body.setRotation({ x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) }, true);
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.rear?.reset(this.body,heading);
     this.gear = 1; this.steer = 0; this.shiftRemaining = 0;
     for (let i = 0; i < 4; i++) {
       this.wheels.setWheelSteering(i, 0);
@@ -153,8 +166,8 @@ export class Car {
   }
   private pumpOccupied: (bay: FuelBay) => boolean = () => false;
   setPumpOccupancy(check: (bay: FuelBay) => boolean): void { this.pumpOccupied = check; }
-  get pumpAccess(): PumpAccess { return pumpAccess(this.servicePose, this.operation.telemetry, this.fuel.telemetry, this.pumpOccupied); }
-  get workshopAccess(): WorkshopAccess { return workshopAccess(this.servicePose, this.operation.telemetry, this.condition.telemetry, this.pumpOccupied); }
+  get pumpAccess(): PumpAccess { return pumpAccess(this.profile.kind==='bus'?{...this.servicePose, upright:0}:this.servicePose, this.operation.telemetry, this.fuel.telemetry, this.pumpOccupied); }
+  get workshopAccess(): WorkshopAccess { return workshopAccess(this.profile.kind==='bus'?{...this.servicePose, upright:0}:this.servicePose, this.operation.telemetry, this.condition.telemetry, this.pumpOccupied); }
   /** Recheck the actual bay before each increment. Never restart or refuel. */
   repairAtWorkshop(dt: number, bayId: string) {
     const access = this.workshopAccess;
@@ -220,7 +233,8 @@ export class Car {
     this.garages.sync(this.progress,this.origin);
     this.garageExits.sync(this.progress,this.origin);
     this.collisionTime = Math.max(0, this.collisionTime - STEP);
-    const input = normalizeControls(rawInput);
+    const input = normalizeControls(this.doorsHeld ? { ...rawInput, throttle:0, brake:1 } : rawInput);
+    const spec = this.profile;
     // An empty tank disables engine torque, not steering or the service brakes.
     if (this.fuel.empty) this.operation.exhaustFuel();
     if (this.condition.disabled) this.operation.stopEngine();
@@ -229,7 +243,7 @@ export class Car {
     const speed = Math.hypot(v.x, v.z);
     const offroad = roadSurface(this.progress, roadOffset(p.x, this.progress),p.y) === 'grass';
     const garage=garageAt(this.progress,p.x,p.y);
-    const dryGarage=(!!garage&&garageLocal(garage.garage,p.x,this.progress).u>=GARAGE_ENTRY&&p.y<0)||!!garageExitAt(this.progress,p.x,p.y)?.covered;
+    const dryGarage=(p.y<0&&!!cityStationGarageAt(this.progress,p.x,p.y))||(!!garage&&garageLocal(garage.garage,p.x,this.progress).u>=GARAGE_ENTRY&&p.y<0)||!!garageExitAt(this.progress,p.x,p.y)?.covered;
     const wetnessFactor=tunnelWetnessFactor(this.progress,roadOffset(p.x,this.progress),p.y);
     const weather=dryGarage?weatherProfile(DEFAULT_WEATHER):{
       ...this.weather, grip:1-(1-this.weather.grip)*wetnessFactor,
@@ -238,15 +252,15 @@ export class Car {
     this.steer = smoothSteering(this.steer, input.steer, STEP);
     this.shiftRemaining = Math.max(0, this.shiftRemaining - STEP);
     if (this.operation.telemetry.running && this.operation.telemetry.selector === 'D' && this.shiftRemaining === 0) {
-      const nextGear = automaticGear(speed, this.gear, input.throttle);
+      const nextGear = automaticGear(speed * WHEEL_RADIUS / spec.wheelRadius, this.gear, input.throttle);
       if (nextGear !== this.gear) { this.gear = nextGear; this.shiftRemaining = SHIFT_INTERVAL; }
     }
     const operation = this.operation.telemetry;
     const shifting = operation.selector === 'D' && this.shiftRemaining > SHIFT_INTERVAL - SHIFT_CUT;
     const effectiveThrottle = shifting ? 0 : input.throttle;
-    const requestedForce = this.operation.force(this.forwardSpeed(), this.gear, effectiveThrottle) * (offroad ? .35 : 1) * this.condition.telemetry.powerFactor;
+    const requestedForce = this.operation.force(this.forwardSpeed(), this.gear, effectiveThrottle) * (offroad ? .35 : 1) * this.condition.telemetry.powerFactor * spec.forceScale * (spec.kind === 'bus' ? Math.max(0, Math.min(1,(spec.maxSpeed-speed)/(5/3.6))) : 1);
     const rpmFor = (v: number) => !this.operation.telemetry.running ? 0 :
-      this.operation.coupled && !this.operation.held ? engineRpm(v, operation.selector === 'D' ? this.gear : 1, effectiveThrottle) : freeEngineRpm(effectiveThrottle);
+      this.operation.coupled && !this.operation.held ? engineRpm(v * WHEEL_RADIUS / spec.wheelRadius, operation.selector === 'D' ? this.gear : 1, effectiveThrottle) : freeEngineRpm(effectiveThrottle);
     const delivered = this.fuel.burn({ speed: this.operation.coupled && !this.operation.held ? speed : 0,
       wheelForce: Math.abs(requestedForce) * 2, rpm: rpmFor(speed), throttle: effectiveThrottle }, STEP);
     if (this.fuel.empty) this.operation.exhaustFuel();
@@ -254,27 +268,28 @@ export class Car {
     for (let i = 0; i < 4; i++) {
       const front = i < 2;
       // A negative rotation about +Y turns the -Z forward vector towards +X (right).
-      this.wheels.setWheelSteering(i, front ? -steeringAngle(this.steer, speed) : 0);
+      this.wheels.setWheelSteering(i, front ? -steeringAngle(this.steer, speed, spec.wheelbase, spec.maxSteer, spec.kind === 'bus' ? 2.5 : 4.8) : 0);
       this.wheels.setWheelEngineForce(i, front ? 0 : force);
-      this.wheels.setWheelBrake(i, brakeImpulse(this.operation.brake(input.brake), front) * weatherBrakeFactor(weather, this.operation.held));
+      this.wheels.setWheelBrake(i, brakeImpulse(this.operation.brake(input.brake), front) * spec.mass / VEHICLE_MASS * spec.brakeScale * weatherBrakeFactor(weather, this.operation.held));
       this.wheels.setWheelFrictionSlip(i, (offroad ? 1.2 : 3.2) * this.condition.telemetry.gripFactor * weather.grip);
     }
     // Explicit drag, rather than generic rigid-body damping; cap the impulse so it cannot reverse motion.
     if (speed > 0.0001) {
-      const impulse = Math.min(VEHICLE_MASS * speed, resistanceForce(speed, offroad, this.operation.coupled && this.operation.telemetry.running && input.throttle === 0) * STEP);
+      const impulse = Math.min(spec.mass * speed, spec.mass / VEHICLE_MASS * resistanceForce(speed, offroad, this.operation.coupled && this.operation.telemetry.running && input.throttle === 0) * STEP);
       this.body.applyImpulse({ x: -v.x / speed * impulse, y: 0, z: -v.z / speed * impulse }, true);
     }
     // Suspension rays must not treat the top of a roadside barrier as drivable ground.
-    this.wheels.updateVehicle(STEP, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC,
-      undefined, collider => !this.guardrails.contains(collider) && !this.facilities.contains(collider) && !this.bridges.containsBarrier(collider) && !this.garages.containsBarrier(collider) && !this.garageExits.containsBarrier(collider) && !this.tunnels.contains(collider));
+    const drivable=(collider:RAPIER.Collider)=>!this.guardrails.contains(collider) && !this.facilities.contains(collider) && !this.bridges.containsBarrier(collider) && !this.garages.containsBarrier(collider) && !this.garageExits.containsBarrier(collider) && !this.tunnels.contains(collider);
+    this.wheels.updateVehicle(STEP, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC,undefined,drivable);
+    this.rear?.step(this.operation.brake(input.brake),(offroad?1.2:3.2)*this.condition.telemetry.gripFactor*weather.grip,weatherBrakeFactor(weather,this.operation.held),drivable);
     // Sample immediately before the solver to exclude ordinary propulsion and braking.
     const preImpact = this.body.linvel();
     this.world.step();
-    this.contactIds = this.trafficColliders.contacts(this.chassis);
-    const rail = this.guardrails.contact(this.chassis);
+    this.contactIds = this.trafficColliders.contacts(this.chassis,this.rear?.collider);
+    const rail = this.guardrails.contact(this.chassis,this.rear?.collider);
     this.guardrailContact = rail.entered;
-    const station = this.facilities.contact(this.chassis), bridge = this.bridges.contact(this.chassis), garageContact = this.garages.contact(this.chassis);
-    const tunnelContact=this.tunnels.contact(this.chassis), exitContact=this.garageExits.contact(this.chassis);
+    const station = this.facilities.contact(this.chassis,this.rear?.collider), bridge = this.bridges.contact(this.chassis,this.rear?.collider), garageContact = this.garages.contact(this.chassis,this.rear?.collider);
+    const tunnelContact=this.tunnels.contact(this.chassis,this.rear?.collider), exitContact=this.garageExits.contact(this.chassis,this.rear?.collider);
     const facility = {touching:station.touching||bridge.touching||garageContact.touching||tunnelContact.touching||exitContact.touching,entered:station.entered||bridge.entered||garageContact.entered||tunnelContact.entered||exitContact.entered};
     this.facilityContact = facility.entered;
     if (this.contactIds.length || rail.touching || facility.touching) {
@@ -290,7 +305,7 @@ export class Car {
     const actual = Math.hypot(next.x, next.z);
     this.condition.step({ running: this.operation.telemetry.running, speed: actual, rpm: rpmFor(actual), throttle: effectiveThrottle }, STEP);
     if (this.condition.disabled) { this.operation.stopEngine(); this.fuel.clearFlow(); }
-    const limit = operation.selector === 'R' && this.forwardSpeed() < 0 ? REVERSE_SPEED : MAX_SPEED;
+    const limit = operation.selector === 'R' && this.forwardSpeed() < 0 ? REVERSE_SPEED : spec.maxSpeed;
     if (actual > limit) this.body.setLinvel({ x: next.x * limit / actual, y: next.y, z: next.z * limit / actual }, true);
     // Odometer integrates actual displacement, excluding resets and origin changes.
     const travelled = Math.hypot(local.x - p.x, local.z - p.z);
@@ -300,8 +315,9 @@ export class Car {
     this.telemetry = { speed: Math.min(actual, limit) * 3.6, rpm: rpmFor(Math.min(actual, limit)), gear: operation.selector === 'D' ? this.gear : 0, distance: this.distance, steer: this.steer, offroad: roadSurface(this.progress, offset,local.y) === 'grass', fuel: this.fuel.telemetry, operation: this.operation.telemetry, condition: this.condition.telemetry };
     const q = this.body.rotation();
     // Recover from a rollover or extreme excursions, but never steer the car automatically.
-    if (outsideRecoveryBounds(this.progress, offset) || (local.y < -2 && !garageAt(this.progress,local.x,local.y)&&!garageExitAt(this.progress,local.x,local.y)) || (local.y > 4 && !bridgeAllowsHeight(this.progress,offset,local.y)) || 1 - 2 * (q.x * q.x + q.z * q.z) < 0.2) { this.reset(); return; }
+    if (outsideRecoveryBounds(this.progress, offset) || (local.y < -2 && !garageAt(this.progress,local.x,local.y)&&!garageExitAt(this.progress,local.x,local.y)&&!cityStationGarageAt(this.progress,local.x,local.y)) || (local.y > 4 && !bridgeAllowsHeight(this.progress,offset,local.y) && !cityFlyoverAt(this.progress,local.x,local.y) && !cityParkingAt(this.progress,local.x,local.y)) || 1 - 2 * (q.x * q.x + q.z * q.z) < 0.2) { this.reset(); return; }
     if (Math.abs(local.z) > 2048) {
+      this.rear?.rebase(local.z);
       this.origin -= local.z;
       this.body.setTranslation({ x: local.x, y: local.y, z: 0 }, true);
       this.guardrails.sync(this.progress, this.origin);

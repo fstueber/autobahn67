@@ -232,3 +232,25 @@ button:disabled { cursor: default; opacity: .65; }
 .nav-target-main .nav-main,.nav-target-scenic .nav-scenic,.nav-target-motorway .nav-motorway{stroke:#ffd36c;stroke-width:5;}
 
 .nav-bridge{stroke:#d9bd81;stroke-width:4;}
+
+/* Bus-only controls: leave the original seven-item car layout unchanged. */
+.vehicle-choice { display:flex; gap:8px; align-items:center; justify-content:space-between; margin-block:8px; font-size:14px; }
+.vehicle-choice select { max-width:75%; min-height:44px; }
+.cockpit.bus-mode .driving-row { grid-template-columns:var(--target) var(--wheel) var(--target) minmax(90px,1fr) repeat(4,var(--target)); }
+#bus-doors { font-size:9px; padding:2px; }
+#bus-doors[aria-pressed=true] { background:#234337; color:#a8e2b6; border-color:#8ecba4; }
+@media (orientation:portrait) {
+  .cockpit.bus-mode .driving-row { grid-template-columns:minmax(76px,1fr) repeat(4,minmax(44px,1fr)); }
+  .bus-mode .wheel-control { grid-column:2/5; }
+  .bus-mode #quick-right { grid-column:5; }
+  .bus-mode #bus-doors { grid-column:2; grid-row:2; }
+  .bus-mode #more { grid-column:3; grid-row:2; }
+  .bus-mode #brake { grid-column:4; grid-row:2; }
+  .bus-mode #gas { grid-column:5; grid-row:2; }
+}
+
+#station-lift:not([hidden]) { pointer-events:auto; align-self:flex-start; background:#202b34ee; color:#edf4f8; padding:8px; border-radius:6px; }
+#station-lift select, #station-lift button { min-height:40px; font:inherit; }
+
+#train-action:not([hidden]) { pointer-events:auto; align-self:center; min-height:44px; padding:8px 18px; background:#184e69; color:#fff; border:1px solid #78bad9; border-radius:6px; font:inherit; }
+#train-action:disabled { opacity:.65; }

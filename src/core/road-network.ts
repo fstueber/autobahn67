@@ -1,8 +1,10 @@
+import { cityFlyoverAt, cityParkingAt } from './city.ts';
+import { cityStationGarageAt, stationRecovery } from './city-station.ts';
 import { garageExitAtOffset, garageExitRecovery } from './garage-exit.ts';
 import { garageAtOffset, garageRecoveryArea, garageApproachAtOffset } from './garage.ts';
 import { onBridge, onInterchangeRamp, interchangeRecoveryArea, countryRoad } from './interchange.ts';
 import { ruralAt, ruralBands, ruralPaved, ruralCenter, scenicBand, VILLAGE_SIDE_REACH } from './rural-road.ts';
-import { ROAD_HALF, SHOULDER_WIDTH, OPPOSITE_CENTER } from './driving.ts';
+import { ROAD_HALF, SHOULDER_WIDTH, OPPOSITE_CENTER, roadCenter, roadSlope } from './driving.ts';
 
 /** A deterministic, connected motorway/service-road network in global progress
  * coordinates. The first junction is close to the starting point; subsequent
@@ -62,7 +64,7 @@ export function isForecourt(progress: number, offset: number): boolean {
 /** Recovery must not teleport a driver legitimately using the wider forecourt. */
 export function outsideRecoveryBounds(progress: number, offset: number): boolean {
   if (offset < OPPOSITE_CENTER && oppositeServiceSection(progress) && offset >= oppositeOuterRailOffset(progress)-5) return false;
-  if (garageExitRecovery(progress,offset) || garageRecoveryArea(progress,offset) || interchangeRecoveryArea(progress, offset)) return false;
+  if (garageExitRecovery(progress,offset) || garageRecoveryArea(progress,offset) || interchangeRecoveryArea(progress, offset) || stationRecovery(progress,roadCenter(progress)+offset*Math.hypot(1,roadSlope(progress)))) return false;
   const rural = ruralAt(progress);
   if (rural) { const scenic=scenicBand(progress,rural); if(scenic&&offset>=scenic[0]-22&&offset<=scenic[1]+22)return false; const [left,right]=ruralBands(progress,rural); if(offset>=left[0]-22&&offset<=right[1]+22)return false; if(Math.abs(progress-rural.village)<=12&&Math.abs(offset-ruralCenter(progress,rural))<=VILLAGE_SIDE_REACH+8)return false; }
   return offset < -45 || offset > Math.max(45, outerRailOffset(progress) + 5);
@@ -73,6 +75,9 @@ export function roadSurface(progress: number, offset: number, height = .65): 'mo
   if (garageAtOffset(progress,offset,height)) return 'garage';
   const exit=garageExitAtOffset(progress,offset,height);
   if(exit&&!exit.surface)return 'garage';
+  if (cityStationGarageAt(progress,roadCenter(progress)+offset*Math.hypot(1,roadSlope(progress)),height)) return 'garage';
+  if (cityParkingAt(progress,roadCenter(progress)+offset*Math.hypot(1,roadSlope(progress)),height)) return 'interchange';
+  if (cityFlyoverAt(progress,roadCenter(progress)+offset*Math.hypot(1,roadSlope(progress)),height)) return 'interchange';
   if (height > 1.3 && onBridge(progress, offset, height)) return 'interchange';
   if (offset >= -ROAD_HALF - 1 && offset <= ROAD_HALF + SHOULDER_WIDTH) return 'motorway';
   if (offset >= OPPOSITE_CENTER - ROAD_HALF - 3 && offset <= OPPOSITE_CENTER + ROAD_HALF + 1) return 'opposite';

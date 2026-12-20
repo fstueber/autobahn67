@@ -1,3 +1,6 @@
+import { stationRailBoxes } from '../core/station-rail.ts';
+import { citiesNear, cityBoxes, cityFlyoverMesh, cityParkingSurfaces, cityParkingRails } from '../core/city.ts';
+import { cityStationBoxes, cityStationGarageSurfaces, cityStationGarageRails } from '../core/city-station.ts';
 import { ruralRoutes, ruralBoxes } from '../core/rural-road.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { serviceArea, serviceAreaIds } from '../core/service-area.ts';
@@ -20,11 +23,21 @@ export class ServiceColliders {
     // Stream village buildings and islands in 160 m cells, with generous margins.
     const cell = Math.floor(progress/160);
     const rural = ruralRoutes(cell*160-100,(cell+1)*160+100);
-    const id = `${stations.join(",")}:${rural.length ? cell : "none"}`;
+    const cities=citiesNear(cell*160-100,(cell+1)*160+100);
+    const id = `${stations.join(",")}:${rural.length||cities.length ? cell : "none"}`;
     if (id !== this.id) {
       for (const c of this.colliders) this.world.removeCollider(c, true);
       this.colliders.length = 0; this.handles.clear(); this.touching = false; this.id = id;
-      for (const b of [...stations.flatMap(station=>serviceArea(station).boxes), ...rural.flatMap(r=>ruralBoxes(r).filter(b=>b.progress>=cell*160-100 && b.progress<=(cell+1)*160+100))]) {
+      for(const district of cities)for(const part of ['deck','north','south'] as const){
+        const mesh=cityFlyoverMesh(district,origin,part);
+        const collider=this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices,mesh.indices).setFriction(.4).setRestitution(0));
+        this.colliders.push(collider);if(part!=='deck')this.handles.add(collider.handle);
+      }
+      for(const district of cities)for(const [barrier,meshes] of [[false,cityParkingSurfaces(district,origin)],[true,cityParkingRails(district,origin)],[false,cityStationGarageSurfaces(district,origin)],[true,cityStationGarageRails(district,origin)]] as const)for(const mesh of meshes){
+        const collider=this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices,mesh.indices).setFriction(.4).setRestitution(0));
+        this.colliders.push(collider);if(barrier)this.handles.add(collider.handle);
+      }
+      for (const b of [...stations.flatMap(station=>serviceArea(station).boxes), ...rural.flatMap(r=>ruralBoxes(r).filter(b=>b.progress>=cell*160-100 && b.progress<=(cell+1)*160+100)), ...cities.flatMap(cityBoxes), ...cities.flatMap(cityStationBoxes), ...cities.filter(c=>c.side===-1).flatMap(c=>stationRailBoxes(c.id))]) {
         if (!b.solid) continue;
         const c = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.width / 2, b.height / 2, b.length / 2)
           .setTranslation(b.x, b.y, origin - b.progress)
@@ -40,11 +53,11 @@ export class ServiceColliders {
     this.origin = origin;
   }
   /** Contact entry triggers the existing sound, damage and cruise-cancel path. */
-  contact(chassis: RAPIER.Collider): { touching: boolean; entered: boolean } {
+  contact(chassis: RAPIER.Collider,rear?:RAPIER.Collider): { touching: boolean; entered: boolean } {
     let touching = false;
-    this.world.contactPairsWith(chassis, other => {
+    for(const body of rear?[chassis,rear]:[chassis])this.world.contactPairsWith(body, other => {
       if (!this.contains(other)) return;
-      this.world.contactPair(chassis, other, manifold => {
+      this.world.contactPair(body, other, manifold => {
         if (manifold.numSolverContacts() > 0) touching = true;
       });
     });

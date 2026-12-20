@@ -1,6 +1,7 @@
+import { city, cityStreets, cityFlyover, cityTerminal } from './city.ts';
 import { garageExitPath, garageExitLayout, garageExitRampBand } from './garage-exit.ts';
 import { roadOffset } from './driving.ts';
-import { interchange, interchanges, westBand, eastEntryBand, EAST_ENTRY_START, bridgeMapOffset, WEST_COUNTRY, EAST_COUNTRY_LENGTH, eastCountryBand, crossroadEnds, eastThroughBand } from './interchange.ts';
+import { interchange, interchanges, westBand, eastEntryBand, EAST_ENTRY_START, bridgeMapOffset, WEST_COUNTRY, EAST_COUNTRY_LENGTH, eastCountryBand, crossroadEnds, eastThroughBand, outerCountryBand, westReturnBand, WEST_RETURN_LENGTH } from './interchange.ts';
 import { ruralAt, ruralRoute, ruralRoutes, ruralCenter, scenicCenter, scenicRoute, onScenicRoad, RURAL_FIRST_EXIT, RURAL_INTERVAL, SCENIC_HALF, type RuralRoute } from './rural-road.ts';
 import { roadSurface } from './road-network.ts';
 import { ROAD_HALF, OPPOSITE_CENTER } from './driving.ts';
@@ -48,11 +49,21 @@ export function destinationSigns(from:number,to:number):DestinationSign[] {
 /** Schematic coordinates: distance longitudinally is scaled; lateral distance
  * is exaggerated for readability. The marker uses the very same transform. */
 export function mapPoint(r:RuralRoute,p:number,offset:number):readonly [number,number] {
-  return [26+Math.max(0,Math.min(1,(p-r.exit+250)/(r.merge-r.exit+500)))*308,52+Math.max(-210,Math.min(320,offset))*.24];
+  return [26+Math.max(0,Math.min(1,(p-r.exit+250)/(r.merge-r.exit+500)))*308,52+Math.max(-760,Math.min(760,offset))*.12];
 }
-export function mapPath(r:RuralRoute,road:'motorway'|'opposite'|'main'|'scenic'|'west'|'east-entry'|'bridge'|'west-country'|'east-country'|'crossroad'|'east-through'|'garage-exit'):string {
+export function mapPath(r:RuralRoute,road:'motorway'|'opposite'|'main'|'scenic'|'west'|'east-entry'|'bridge'|'west-country'|'east-country'|'crossroad'|'east-through'|'garage-exit'|'outer-west'|'outer-east'|'west-return'|'city'):string {
   const j=interchange(r);
+  if(road==='city')return ([-1,1] as const).flatMap(side=>{const c=city(r.id,side),b=cityFlyover(c),t=cityTerminal(c);return [...cityStreets(c),{axis:'x' as const,fixed:b.progress,from:b.left,to:b.right,crossings:[]},{axis:'progress' as const,fixed:t.lane,from:t.from,to:t.to,crossings:[]},... [t.from,t.to].map(fixed=>({axis:'x' as const,fixed,from:c.columns[0],to:t.lane,crossings:[]}))].map(s=>{
+    const point=(v:number)=>{const p=s.axis==='x'?s.fixed:v,x=s.axis==='x'?v:s.fixed;return mapPoint(r,p,roadOffset(x,p)).map(n=>n.toFixed(2)).join(' ');};
+    return `M${point(s.from)} L${point(s.to)}`;
+  });}).join(' ');
   if(road==='garage-exit')return [false,true].map(s=>garageExitPath(r,s).filter((_,i,a)=>i%12===0||i===a.length-1).map((v,i)=>`${i?'L':'M'}${mapPoint(r,v.progress,roadOffset(v.x,v.progress)).map(n=>n.toFixed(2)).join(' ')}`).join(' ')).join(' ');
+  if(road==='outer-west'||road==='outer-east'||road==='west-return'){
+    const from=road==='west-return'?r.merge-WEST_RETURN_LENGTH:r.exit-250,to=road==='west-return'?r.merge:r.merge+250;
+    const points:string[]=[];let active=false;
+    for(let p=from;p<=to;p+=5){const b=road==='west-return'?westReturnBand(p,r):outerCountryBand(p,road==='outer-east'?1:-1);if(!b){active=false;continue;}points.push(`${active?'L':'M'}${mapPoint(r,p,(b[0]+b[1])/2).map(n=>n.toFixed(2)).join(' ')}`);active=true;}
+    return points.join(' ');
+  }
   if(road==='east-through'){
     const from=r.merge-480-150,to=r.merge+250;
     return Array.from({length:81},(_,i)=>{const p=from+(to-from)*i/80,b=eastThroughBand(p)!;return `${i?'L':'M'}${mapPoint(r,p,(b[0]+b[1])/2).map(n=>n.toFixed(2)).join(' ')}`;}).join(' ');
@@ -97,6 +108,9 @@ export function extensionSigns(from:number,to:number):DestinationSign[]{
   const signs:DestinationSign[]=[];
   for(const r of ruralRoutes(from-300,to+300)){
     const l=garageExitLayout(r),p=l.portal+24,b=garageExitRampBand(p,r)!;
+    signs.push({progress:r.merge+200,offset:OPPOSITE_CENTER-ROAD_HALF-7.5,direction:-1,lines:['Landstraße','200 m ↗'],blue:true});
+    const reverse=r.merge-340,rb=westReturnBand(reverse,r)!;
+    signs.push({progress:reverse,offset:rb[0]-4,direction:-1,lines:['Landstraße','Ausfahrt'],blue:true});
     signs.push({progress:p,offset:b[1]+4,direction:1,lines:['Autobahn ↑','Einfahrt'],blue:true});
     const q=r.merge-480-210;
     signs.push({progress:q,offset:ruralCenter(q,r)+10,direction:1,lines:['Landstraße ↑','Autobahn ↖']});

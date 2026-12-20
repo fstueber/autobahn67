@@ -1,3 +1,10 @@
+import { nearbyTrainDoor, rideTrain, trainRidePose, trainRideStation, trainExitPose, type TrainRide } from './core/train-ride.ts';
+import { stationWalkWorld, stationExitPoint, moveStationWalk, nearStationLift, useStationLift, stationWalkLabel, stationWalkSegment, type StationWalkWorld, type StationWalkPose, type StationWalkObstacle } from './core/station-walking.ts';
+import { cityFlyoverAt, cityParkingAt } from './core/city.ts';
+import { cityStationAt, cityStationGarageAt, stationTrainArrivals } from './core/city-station.ts';
+import { CityBusService, atCityBusStop } from './core/city-transit.ts';
+import { cityRoad } from './core/city.ts';
+import { BusService, atBusStop, type BusPose } from './core/transit.ts';
 import { garageExitAt } from './core/garage-exit.ts';
 import { tunnelAt, tunnelBore, tunnelWetnessFactor } from './core/tunnel.ts';
 import { garageAt, GARAGE_COLOR_NAMES, type GarageBay } from './core/garage.ts';
@@ -118,6 +125,7 @@ function updateHUD(t: Telemetry, collision = false): void {
   text(fuelStatus, fuel.empty ? 'EMPTY' : fuel.low ? 'LOW FUEL' : 'FUEL');
   fuelConsole.classList.toggle('low-fuel', fuel.low); fuelConsole.classList.toggle('empty-fuel', fuel.empty);
   fuelFill.style.width = `${fuel.fraction * 100}%`;
+  fuelGauge.setAttribute('aria-valuemax',String(fuel.capacity));
   fuelGauge.setAttribute('aria-valuenow', String(fuel.litres));
   fuelGauge.setAttribute('aria-valuetext', `${fuel.litres.toFixed(1)} of ${fuel.capacity} litres${fuel.low ? ', low fuel' : ''}`);
   const condition = t.condition;
@@ -136,7 +144,21 @@ function updateWheel(t: Telemetry): void { wheelArt.style.transform = `rotate(${
 
 async function boot(): Promise<void> {
   await initializePhysics();
-  const car = new Car(), traffic = new Traffic(), scene = new DrivingScene(element('view'), traffic);
+  let car = new Car();
+  const traffic = new Traffic(), scene = new DrivingScene(element('view'), traffic);
+  let bus:BusService|CityBusService|undefined;
+  const busDoors=element<HTMLButtonElement>('bus-doors');
+  const busPose=():BusPose=>{const p=car.body.translation(),q=car.body.rotation(),v=car.body.linvel();return {x:p.x,y:p.y,progress:car.progress,yaw:Math.atan2(2*(q.w*q.y+q.x*q.z),1-2*(q.y*q.y+q.z*q.z)),speed:Math.hypot(v.x,v.z)};};
+  const updateBus=()=>{if(!bus)return;const p=busPose(),s=bus.next;
+    text(element('bus-summary'),`${bus.line} · ${s.village} · ${bus.riders.length}/${bus.capacity}${bus.held?' · DOORS':''}`);
+    text(element('bus-line'),`Line ${bus.line}`);text(element('bus-destination'),bus.target);text(element('bus-next'),`${s.name} · ${Math.round(Math.hypot(p.progress-s.progress,p.x-s.x))} m`);
+    text(element('bus-passengers'),`${bus.riders.length}/${bus.capacity} · ${bus.waiting} waiting`);
+    text(element('bus-schedule'),`${Math.round(bus.elapsed-bus.scheduled)>0?'+':''}${Math.round(bus.elapsed-bus.scheduled)} s vs next arrival`);
+    text(element('bus-stats'),`${bus.transported} boarded · ${bus.onTime} on time · ${bus.missed} missed · ${bus.completed} trips`);
+    text(element('bus-status'),bus.busy?'Passenger exchange':bus.doors?'Ready · close doors':bus.held?'Closing':(bus instanceof CityBusService?atCityBusStop(p,bus.next):atBusStop(p,bus.next))?'Open doors':'Closed');
+    busDoors.setAttribute('aria-pressed',String(bus.held));busDoors.disabled=bus.busy;
+    scene.busMinute=clock.automatic?clock.minute:720+traffic.time/60;
+  };
   car.setPumpOccupancy(bay => traffic.stations.occupied(bay)||traffic.oppositeStations.occupied(bay));
   car.setWeather(weather, conditions);
   let solar = clock.automatic ? solarState(clock.minute) : undefined;
@@ -147,10 +169,41 @@ async function boot(): Promise<void> {
   const mirrorGroup=document.querySelector<HTMLElement>('.mirrors')!;
   let walking:WalkPose|undefined, walkStation:number|undefined, carDoor:WalkPoint|undefined;
   let fixedWalkObstacles:Obstacle[]=[];
+  let railWalk:StationWalkWorld|undefined;
+  let trainRide:TrainRide|undefined;
+  let lastStationCue='';
+  const trainAction=element<HTMLButtonElement>('train-action');
+  const stationCar=():StationWalkObstacle=>{const p=car.body.translation();return {...parkedCar(),bottom:p.y-.8,top:p.y+.8};};
   const parkedCar=():Obstacle=>{const p=car.body.translation(),q=car.body.rotation();return {x:p.x,progress:car.progress,yaw:Math.atan2(2*(q.w*q.y+q.x*q.z),1-2*(q.y*q.y+q.x*q.x)),width:1.9,length:4.65};};
   const walkingObstacles=(fixed:readonly Obstacle[]):Obstacle[]=>[...fixed,parkedCar(),...[...traffic.stations.vehicles,...traffic.oppositeStations.vehicles].map(v=>{const p=trafficPose(v,0);return {x:p.x,progress:v.progress,yaw:p.yaw,width:VEHICLE_WIDTH[v.kind],length:VEHICLE_LENGTH[v.kind]};})];
-  const nearCar=()=>!!walking&&!!carDoor&&walkStation!==undefined&&walkDistance(walking,carDoor)<=1.8&&walkSegment(walkStation,walking,carDoor,walkingObstacles(fixedWalkObstacles));
-  const updateWalkUI=()=>{if(!walking||walkStation===undefined||!carDoor)return;
+  const nearCar=()=>!trainRide&&!!walking&&!!carDoor&&walkDistance(walking,carDoor)<=1.8&&(railWalk?stationWalkSegment(railWalk,walking as StationWalkPose,carDoor as StationWalkPose,[stationCar()]):walkStation!==undefined&&walkSegment(walkStation,walking,carDoor,walkingObstacles(fixedWalkObstacles)));
+  const updateWalkUI=()=>{if(!walking||!carDoor)return;
+    const liftPanel=element('station-lift');liftPanel.hidden=!!trainRide||!railWalk||!nearStationLift(railWalk,walking as StationWalkPose);
+    trainAction.hidden=true;
+    if(trainRide){
+      const train=rideTrain(trainRide,traffic.time),station=trainRideStation(trainRide,traffic.time);
+      const destination=train.direction===1?'Oststadt Hbf':'Weststadt Hbf';
+      const exit=station&&trainExitPose(stationWalkWorld(station),trainRide,traffic.time);
+      text(element('walk-location'),`${train.type} · Gleis ${train.track} · ${station?.name??'→ '+destination}`);
+      const arrivals=element('walk-product');arrivals.hidden=false;text(arrivals,station?(train.doors>.95?'Doors open · You can alight':'Doors closing/opening'):`Travelling to ${destination}`);
+      text(element('walk-hint'),'Look around the coach · Your car stays parked in its original garage');
+      trainAction.hidden=false;trainAction.disabled=!exit;text(trainAction,exit?'Leave train':'Wait for next stop');
+      element<HTMLButtonElement>('enter-car').disabled=true;return;
+    }
+    if(railWalk){
+      const pose=walking as StationWalkPose,station=railWalk.station;
+      text(element('walk-location'),`${station.name} · ${stationWalkLabel(pose,station)}`);
+      const arrivals=element('walk-product');arrivals.hidden=pose.y<-.3;
+      const schedule=stationTrainArrivals(station,traffic.time);
+      if(!arrivals.hidden)text(arrivals,schedule.map(a=>`Gleis ${a.track} · ${a.type} · ${a.destination} · ${a.seconds===0?'Ab '+a.departure+' s':'An '+a.seconds+' s'}`).join(' | '));
+      const door=nearbyTrainDoor(railWalk,pose,traffic.time);
+      if(door){trainAction.hidden=false;trainAction.disabled=false;text(trainAction,`Board ${door.train.type} · Gleis ${door.train.track}`);}
+      const carLevel=Math.max(1,Math.min(5,Math.round(-((carDoor as StationWalkPose).y??0)/3.8)));
+      const hint=pose.y<-.3?'Follow the lift signs to the hall · or walk up the ramps':pose.y>8.3?'Transfer bridge · Follow the escalator to your track':pose.y>6?'Walk to the escalators · Board an open train door':'Follow the ramp to Gleis 6 · Lift to B1–B5';
+      text(element('walk-hint'),`${hint} · Car B${carLevel}, ${Math.ceil(walkDistance(pose,carDoor))} m (horizontal)`);
+      element<HTMLButtonElement>('enter-car').disabled=!nearCar();return;
+    }
+    if(walkStation===undefined)return;
     const inside=insideKiosk(walkStation,walking), d=walkDistance(walking,carDoor), product=inside?nearbyProduct(walkStation,walking):undefined;
     text(element('walk-location'),inside?'Kiosk · Shop & Bistro':'Service area · On foot');
     const label=element('walk-product');label.hidden=!product;if(product)text(label,`${product.name} · €${product.price.toFixed(2)} · Browse only`);
@@ -215,6 +268,7 @@ async function boot(): Promise<void> {
   const garagePanel=element<HTMLDetailsElement>('garage-panel'), markParking=element<HTMLButtonElement>('mark-parking');
   let parkingMarker:GarageBay|undefined;
   const currentBay=()=>{
+    if(bus)return undefined;
     const p=car.body.translation(),q=car.body.rotation(),op=car.telemetry.operation;
     const yaw=Math.atan2(2*(q.w*q.y+q.x*q.z),1-2*(q.y*q.y+q.z*q.z));
     const v=car.body.linvel();
@@ -231,15 +285,21 @@ async function boot(): Promise<void> {
     const progress = car.progress, lateral = offset(), height=car.body.translation().y;
     const surface=roadSurface(progress,lateral,height);
     const garage=garageAt(progress,car.body.translation().x,height);
+    const stationGarage=cityStationGarageAt(progress,car.body.translation().x,height);
+    const station=cityStationAt(progress,car.body.translation().x,6);
     const garageExit=garageExitAt(progress,car.body.translation().x,height);
     const bore=tunnelBore(progress,lateral,height),tunnel=bore?tunnelAt(progress):undefined;
     const parked=garage?currentBay():undefined;
-    garagePanel.hidden=!garage&&!parkingMarker;
+    garagePanel.hidden=!garage&&!stationGarage&&!parkingMarker;
     markParking.disabled=!parked;
     if(garage){
       const level=garage.level, label=level===0?'Entrance ramp':`B${level} · ${GARAGE_COLOR_NAMES[level-1]}`;
       text(element('garage-status'),`${label}${garage.ramp?' · Ramp':` · ${traffic.garage.freeBays(garage.garage,level)}/18 available`}${parked?` · Parked in bay ${parked.number}`:''}`);
       if(warning.hidden)showWarning(car.telemetry.speed>15?'LIMIT 10 · Underground parking':parked?`PARKED B${level} · Bay ${parked.number}`:`${level?`GARAGE B${level}`:'GARAGE ENTRY'} · ${label}`);
+    }else if(stationGarage){
+      const label=stationGarage.ramp?(stationGarage.foot?'Station ramp':'Access ramp'):`B${stationGarage.level}`;
+      text(element('garage-status'),`${stationGarage.station.name} · ${label}`);
+      if(warning.hidden)showWarning(`${stationGarage.station.name.toUpperCase()} · ${stationGarage.ramp?'ACCESS':'GARAGE'} B${stationGarage.level}`);
     }else text(element('garage-status'),'Not in an underground car park.');
     const limit = speedLimitAt(progress,lateral,height);
     text(roadLimit,limit===null?'Speed limit: —':`Speed limit: ${limit} km/h`);
@@ -251,7 +311,7 @@ async function boot(): Promise<void> {
     stationStatus.hidden = !availability || surface !== 'service';
     if (availability) text(stationStatus, `Fuel bays: ${availability.free}/${availability.total} free${availability.waiting ? ' · car waiting' : ''} · Car parking ${availability.parkingFree}/6 · Trucks ${availability.truckFree}/2 · Workshop ${availability.repairFree}/2`);
     const repairBay = isForecourt(progress, lateral) && repairBayAt(progress, car.body.translation().x);
-    text(routeLabel, garageExit&&!garageExit.surface?'B5 EXIT':tunnel ? 'TUNNEL' : garage ? (garage.level?`B${garage.level}`:'GARAGE') : repairBay ? 'REPAIR' : bay ? 'PUMP' : isForecourt(progress, lateral) ? 'STATION' : surface === 'service' ? 'SERVICE' : surface==='rural' ? 'LANDSTR.' : surface==='interchange' ? 'JUNCTION' : surface==='opposite' ? 'AUTOBAHN' : 'TRIP');
+    text(routeLabel, garageExit&&!garageExit.surface?'B5 EXIT':tunnel ? 'TUNNEL' : garage ? (garage.level?`B${garage.level}`:'GARAGE') : stationGarage ? `HBF B${stationGarage.level}` : repairBay ? 'REPAIR' : bay ? 'PUMP' : isForecourt(progress, lateral) ? 'STATION' : station ? 'HBF' : surface === 'service' ? 'SERVICE' : surface==='rural' ? 'LANDSTR.' : surface==='interchange' ? (cityParkingAt(progress,car.body.translation().x,height)?'CITY PARK':cityFlyoverAt(progress,car.body.translation().x,height)?'CITY BRIDGE':cityRoad(progress,car.body.translation().x)?'CITY':'JUNCTION') : surface==='opposite' ? 'AUTOBAHN' : 'TRIP');
     if (repairBay && (warning.hidden || car.telemetry.condition.disabled && !car.telemetry.fuel.empty && car.collisionTime <= 0)) {
       const status = car.workshopAccess.status;
       const hint = status === 'occupied' ? 'WORKSHOP BUSY · Choose another bay or wait' : status === 'ready' ? 'REPAIR · Pause for service' : status === 'park' ? 'REPAIR · Select P or apply parking brake' : status === 'engine' ? 'REPAIR · Switch off engine' : status === 'align' ? 'REPAIR · Align car with bay' : status === 'moving' ? 'REPAIR · Stop car' : '';
@@ -376,6 +436,7 @@ async function boot(): Promise<void> {
   };
   let clockVisualElapsed = 0;
   const refreshClock = (refreshMirrors = false) => {
+    scene.busMinute=clock.automatic?clock.minute:720+traffic.time/60;
     solar = clock.automatic ? solarState(clock.minute) : undefined;
     scene.setWeather(weather, solar, refreshMirrors, conditions);
     updateWeatherStatus(); clockVisualElapsed = 0;
@@ -479,9 +540,20 @@ async function boot(): Promise<void> {
     if (!document.hidden && document.hasFocus()) (car.workshopAccess.status === 'ready' ? workshopStart : car.pumpAccess.status === 'ready' ? pumpStart : assistance.hidden ? (repair.hidden ? start : repair) : assistance).focus({ preventScroll: true });
   };
   const resume = () => {
-    if(walking){if(graphicsLost||document.hidden)return;paused=false;walkPaused.hidden=true;walkUI.inert=false;walkingInput.clear();walkingInput.enabled=true;last=undefined;accumulator=0;return;}
+    if(walking){if(graphicsLost||document.hidden)return;if(railWalk)audio.start(false);paused=false;walkPaused.hidden=true;walkUI.inert=false;walkingInput.clear();walkingInput.enabled=true;last=undefined;accumulator=0;return;}
     if (graphicsLost || document.hidden || stranded() || servicing()) return;
     pump.reset(); workshop.reset(); pumpPanel.hidden = workshopPanel.hidden = true;
+    if(!started){
+      const choice=element<HTMLSelectElement>('vehicle-kind').value;
+      if(choice!=='car'){
+        car.dispose();bus=choice==='bus'?new BusService():new CityBusService(0,choice.endsWith('301')?1:-1,undefined,'city-player',0,choice.startsWith('articulated-')?115:choice.startsWith('double-')?100:75);
+        car=new Car(90,'bus',bus instanceof CityBusService?bus.next:undefined,choice.startsWith('double-'),choice.startsWith('articulated-'));scene.busService=bus;
+        car.setPumpOccupancy(bay=>traffic.stations.occupied(bay)||traffic.oppositeStations.occupied(bay));car.setWeather(weather,conditions);
+        cockpit.classList.add('bus-mode');busDoors.hidden=false;element('bus-summary').hidden=false;element('bus-info').hidden=false;
+        updateHUD(car.telemetry);updateBus();scene.render(car,true);
+      }
+      element('vehicle-choice').hidden=true;
+    }
     started = true; paused = false; cockpit.inert = false; audio.start(); input.clear(); input.tilt.calibrate(); tiltMessage = ''; input.enabled = true; element('reset').hidden = true; overlay.hidden = true;
     start.blur(); last = undefined; accumulator = 0; hudTime = 0; scene.performance.reset(); updateTiltUI(); updatePerformance();
   };
@@ -533,21 +605,46 @@ async function boot(): Promise<void> {
   const bindControl = (button: HTMLButtonElement, activate: () => void) =>
     bindCockpitControl(button, activate, () => paused || graphicsLost, () => operationEpoch);
   const exitButton=element<HTMLButtonElement>('exit-car');
-  const canLeave=()=>{const p=parkedCar(),op=car.telemetry.operation,v=car.body.linvel();const q=car.body.rotation();return canExitCar(p,Math.hypot(v.x,v.z),1-2*(q.x*q.x+q.z*q.z),op);};
-  const updateExitButton=()=>{const p=parkedCar();exitButton.hidden=!isForecourt(p.progress,roadOffset(p.x,p.progress));exitButton.disabled=!canLeave();exitButton.title=canLeave()?'Leave car':'Stop, select P or parking brake, and switch off engine';};
+  const canLeave=()=>{const p=parkedCar(),op=car.telemetry.operation,v=car.body.linvel();const q=car.body.rotation();const g=cityStationGarageAt(p.progress,p.x,car.body.translation().y);return !bus&&(g&&!g.ramp?Math.hypot(v.x,v.y,v.z)<.5/3.6&&1-2*(q.x*q.x+q.z*q.z)>.85&&(op.selector==='P'||op.parkingBrake)&&!op.running:canExitCar(p,Math.hypot(v.x,v.z),1-2*(q.x*q.x+q.z*q.z),op));};
+  const updateExitButton=()=>{const p=parkedCar();exitButton.hidden=!!bus||(!isForecourt(p.progress,roadOffset(p.x,p.progress))&&!cityStationGarageAt(p.progress,p.x,car.body.translation().y));exitButton.disabled=!canLeave();exitButton.title=canLeave()?'Leave car':'Stop, select P or parking brake, and switch off engine';};
   const leaveCar=()=>{if(paused||graphicsLost||walking||!canLeave())return;
-    const p=parkedCar(),id=stationAt(p.progress,roadOffset(p.x,p.progress));if(id===undefined)return;
-    const fixed=walkObstacles(serviceArea(id).boxes),door=exitPoint(id,p,walkingObstacles(fixed));
-    if(!door){operationNotice='No space to leave car · Reposition';operationNoticeUntil=performance.now()+3000;updateHUD(car.telemetry);return;}
-    walkStation=id;fixedWalkObstacles=fixed;carDoor=door;walking={...door,yaw:p.yaw,pitch:0};scene.walking=walking;
-    cancelCruise();operationEpoch++;input.enabled=false;input.clear();input.tilt.invalidate();audio.pause();setMore(false);cockpit.hidden=true;cockpit.inert=true;mirrorGroup.hidden=true;
+    const p=parkedCar(),g=cityStationGarageAt(p.progress,p.x,car.body.translation().y);
+    if(g&&!g.ramp){const world=stationWalkWorld(g.station),door=stationExitPoint(world,stationCar(),g.floor);
+      if(!door){operationNotice='No space to leave car · Reposition';operationNoticeUntil=performance.now()+3000;updateHUD(car.telemetry);return;}
+      railWalk=world;carDoor=door;walking=door;walkStation=undefined;
+    }else{
+      const id=stationAt(p.progress,roadOffset(p.x,p.progress));if(id===undefined)return;
+      const fixed=walkObstacles(serviceArea(id).boxes),door=exitPoint(id,p,walkingObstacles(fixed));
+      if(!door){operationNotice='No space to leave car · Reposition';operationNoticeUntil=performance.now()+3000;updateHUD(car.telemetry);return;}
+      walkStation=id;fixedWalkObstacles=fixed;carDoor=door;walking={...door,yaw:p.yaw,pitch:0};
+    }
+    scene.walking=walking;
+    cancelCruise();operationEpoch++;input.enabled=false;input.clear();input.tilt.invalidate();audio.pause();if(railWalk){audio.start(false);lastStationCue='';}setMore(false);cockpit.hidden=true;cockpit.inert=true;mirrorGroup.hidden=true;
     walkUI.hidden=false;walkUI.inert=false;walkingInput.clear();walkingInput.enabled=true;updateWalkUI();scene.render(car,true);drawGlass();
   };
   const enterCar=()=>{if(paused||!nearCar())return;
-    walking=undefined;walkStation=undefined;carDoor=undefined;scene.walking=undefined;walkingInput.enabled=false;walkingInput.clear();walkUI.hidden=true;cockpit.hidden=false;cockpit.inert=false;mirrorGroup.hidden=false;input.clear();input.enabled=true;audio.start();last=undefined;accumulator=0;scene.resize();scene.render(car,true);drawGlass();updateHUD(car.telemetry);updateRoute();updateExitButton();
+    audio.rollingTrain(false);audio.pause();walking=undefined;walkStation=undefined;railWalk=undefined;trainRide=undefined;carDoor=undefined;scene.walking=undefined;walkingInput.enabled=false;walkingInput.clear();walkUI.hidden=true;cockpit.hidden=false;cockpit.inert=false;mirrorGroup.hidden=false;input.clear();input.enabled=true;audio.start();last=undefined;accumulator=0;scene.resize();scene.render(car,true);drawGlass();updateHUD(car.telemetry);updateRoute();updateExitButton();
   };
+  trainAction.addEventListener('click',()=>{
+    if(!railWalk||!walking||paused||graphicsLost)return;
+    if(trainRide){
+      const station=trainRideStation(trainRide,traffic.time);
+      if(!station)return;
+      const world=stationWalkWorld(station),exit=trainExitPose(world,trainRide,traffic.time);
+      if(!exit)return;
+      trainRide=undefined;railWalk=world;walking=exit;
+    }else{
+      const door=nearbyTrainDoor(railWalk,walking as StationWalkPose,traffic.time);
+      if(!door)return;
+      trainRide=door.ride;walking=trainRidePose(trainRide,traffic.time,{yaw:trainRide.platformSide===1?0:Math.PI,pitch:0});
+    }
+    walkingInput.clear();scene.walking=walking;updateWalkUI();scene.render(car,true);
+  });
+  element('station-lift-go').addEventListener('click',()=>{if(!railWalk||!walking||paused||trainRide)return;const next=useStationLift(railWalk,walking as StationWalkPose,Number(element<HTMLSelectElement>('station-lift-level').value),[stationCar()]);if(next){walking=next;scene.walking=next;updateWalkUI();}});
   exitButton.addEventListener('click',leaveCar);element('enter-car').addEventListener('click',enterCar);
   element('walk-pause').addEventListener('click',()=>pause());element('walk-resume').addEventListener('click',resume);
+  const operateDoors=()=>{if(!bus||paused||graphicsLost)return;const wasOpen=bus.doors;const message=bus.toggle(busPose());if(wasOpen!==bus.doors)audio.busDoors();car.doorsHeld=bus.held;cancelCruise();operationNotice=message;operationNoticeUntil=performance.now()+2500;updateBus();};
+  bindControl(busDoors,operateDoors);
   bindControl(more, () => { operationEpoch++; updateExitButton();setMore(morePanel.hidden); });
   for (const button of selectors) bindControl(button, () => operate(button.dataset.selector as Selector));
   bindControl(ignition, () => operate('ignition'));
@@ -591,6 +688,7 @@ async function boot(): Promise<void> {
     if (walking) { if(!paused&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.code==='KeyF'){e.preventDefault();enterCar();} return; }
     if (e.repeat || e.defaultPrevented || paused || graphicsLost || e.ctrlKey || e.metaKey || e.altKey ||
       e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
+    if(e.code==='KeyO'&&bus){e.preventDefault();operateDoors();return;}
     if (e.code === 'KeyF') { e.preventDefault();leaveCar();return; }
     if (e.code === 'KeyV') { e.preventDefault(); cycleWipers(); return; }
     const actions: Record<string, Selector | 'ignition' | 'parking'> = {
@@ -610,7 +708,7 @@ async function boot(): Promise<void> {
     element<HTMLDetailsElement>('settings').open = false;
     pause('Service and roadside assistance. Park in a marked bay to refuel or repair.');
   });
-  element('reset').addEventListener('click', () => { if (graphicsLost) return; stopService(); pump.reset(); workshop.reset(); input.clear(); cancelCruise(); audio.resetTransient(); car.reset(); updateRoute(); equipment.rebase(offset()*traffic.viewDirection); updateEquipment(); traffic.clearNear(car.progress); accumulator = 0; updateHUD(car.telemetry, car.collisionTime > 0); updateWheel(car.telemetry); scene.render(car, true); drawGlass(); if (paused) updateAssistance(); });
+  element('reset').addEventListener('click', () => { if (graphicsLost) return; stopService(); pump.reset(); workshop.reset(); input.clear(); cancelCruise(); audio.resetTransient(); car.reset(); if(bus){bus.resetAfterRecovery();car.doorsHeld=false;} updateRoute(); equipment.rebase(offset()*traffic.viewDirection); updateEquipment(); traffic.clearNear(car.progress); accumulator = 0; updateHUD(car.telemetry, car.collisionTime > 0); updateWheel(car.telemetry); scene.render(car, true); drawGlass(); if (paused) updateAssistance(); });
   window.addEventListener('keydown', e => { if (e.code === 'Escape' && !e.defaultPrevented && !(e.target instanceof HTMLSelectElement) && started && !graphicsLost) { e.preventDefault(); if (paused && servicing()) { stopService(); updateAssistance(); } else if (paused) resume(); else pause(); } });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); input.clear(); input.tilt.invalidate(); } });
   window.addEventListener('pagehide', () => { pause(); input.clear(); input.tilt.invalidate(); });
@@ -651,17 +749,17 @@ async function boot(): Promise<void> {
         const weatherRisk = Math.max(conditions.intensity, conditions.wetness);
         // A vehicle on the elevated deck is not a leader on the motorway below.
         const pose=car.body.translation();
-        const underground=!!garageAt(progress,pose.x,pose.y)||!!(pose.y<0&&garageExitAt(progress,pose.x,pose.y));
-        const elevated=pose.y>2.5&&onBridge(progress,offset(),pose.y);
+        const underground=!!garageAt(progress,pose.x,pose.y)||!!cityStationGarageAt(progress,pose.x,pose.y)||!!(pose.y<0&&garageExitAt(progress,pose.x,pose.y));
+        const elevated=pose.y>2.5&&(onBridge(progress,offset(),pose.y)||cityFlyoverAt(progress,pose.x,pose.y)||cityParkingAt(progress,pose.x,pose.y));
         // Keep the existing viewing direction during the transverse crossing to
         // avoid constantly rebuilding chunks when nearly perpendicular to the road.
         const q=car.body.rotation(), heading=1-2*(q.x*q.x+q.y*q.y);
         const viewDirection=heading>.6?1:heading<-.6?-1:traffic.viewDirection;
         if(viewDirection!==traffic.viewDirection)equipment.rebase(offset()*viewDirection);
-        traffic.step({ progress, offset: elevated||underground?1000:offset(), speed: walking||elevated||underground?0:-car.body.linvel().z, garagePlayer:{x:pose.x,progress,y:pose.y}, signal: equipment.state.signal,walker:walking,viewDirection }, weatherRisk, conditions);
-        if(walking && walkStation!==undefined){
+        traffic.step({ progress, offset: elevated||underground?1000:offset(), speed: walking||elevated||underground?0:-car.body.linvel().z, garagePlayer:{x:pose.x,progress,y:pose.y}, signal: equipment.state.signal,halfLength:bus?(car.profile.articulated?12:car.profile.halfLength):undefined,halfWidth:bus?car.profile.halfWidth:undefined,walker:walking,viewDirection }, weatherRisk, conditions);
+        if(walking && (walkStation!==undefined||railWalk)){
           const control=walkingInput.read(STEP);walking={...walking,yaw:walking.yaw+control.yaw,pitch:Math.max(-1.1,Math.min(1.1,walking.pitch+control.pitch))};
-          walking=moveWalk(walkStation,walking,control.forward,control.side,STEP,walkingObstacles(fixedWalkObstacles));scene.walking=walking;
+          walking=trainRide?trainRidePose(trainRide,traffic.time,walking):railWalk?moveStationWalk(railWalk,walking as StationWalkPose,control.forward,control.side,STEP,[stationCar()]):moveWalk(walkStation!,walking,control.forward,control.side,STEP,walkingObstacles(fixedWalkObstacles));scene.walking=walking;
           if(clock.automatic)advanceClock(clock,STEP);if(clock.automatic||weather.precipitation==='auto')clockVisualElapsed+=STEP;accumulator-=STEP;continue;
         }
         const vehicles = traffic.allVehicles();
@@ -669,9 +767,11 @@ async function boot(): Promise<void> {
         if (surface !== 'motorway' && surface !== 'opposite' && cruise.state.active) cancelCruise();
         const lead = cruise.state.active && cruise.state.mode === 'adaptive' ? cruiseLeader(progress, offset(), vehicles,surface==='opposite'?-1:1) : undefined;
         const controls = cruise.apply(input.read(), car.telemetry, aligned() && car.collisionTime <= 0, lead, weatherRisk*tunnelWetnessFactor(progress,offset(),pose.y));
-        throttle = controls.brake > 0 ? 0 : controls.throttle;
+        throttle = controls.brake > 0 || bus?.held ? 0 : controls.throttle;
         const beforeSpeed = car.telemetry.speed;
+        if(bus){car.doorsHeld=bus.held;bus.step(STEP,busPose());car.doorsHeld=bus.held;}
         car.step(controls, vehicles);
+        if(bus&&car.recoveryCount!==recovery){bus.resetAfterRecovery();car.doorsHeld=false;}
         if(car.recoveryCount===recovery)offences.record(detectOffences(beforeDrive,drivingSample()));
         if (clock.automatic) advanceClock(clock, STEP);
         if (clock.automatic || weather.precipitation === 'auto') clockVisualElapsed += STEP;
@@ -684,6 +784,7 @@ async function boot(): Promise<void> {
         if (stranded()) { pause(); break; }
       }
       if ((clock.automatic || weather.precipitation === 'auto') && (clockVisualElapsed >= .1 || paused)) refreshClock();
+      scene.busMinute=clock.automatic?clock.minute:720+traffic.time/60;
       updateEquipment(); updateCruise(); scene.adapt(frameDt); updateWheel(car.telemetry); scene.render(car, recovered, frameDt);
       const rainIntensity = localRain();
       if (!walking && audio.needsUpdate) {
@@ -694,9 +795,9 @@ async function boot(): Promise<void> {
         const sources = traffic.sampleScene(car.progress).filter(v=>Math.abs((v.groundY??0)+.65-p.y)<2.5).map(vehicle => {
           const pose = trafficPose(vehicle, car.worldOrigin);
           return { id: vehicle.id, x: pose.x, z: pose.z, vx: -Math.sin(pose.yaw) * vehicle.speed, vz: -Math.cos(pose.yaw) * vehicle.speed,
-            speed: vehicle.speed, truck: vehicle.kind === 'truck' || vehicle.kind === 'tractor', acceleration: vehicle.acceleration };
+            speed: vehicle.speed, truck: vehicle.kind === 'truck' || vehicle.kind === 'tractor' || vehicle.kind === 'bus', acceleration: vehicle.acceleration };
         });
-        audio.update({ ...car.telemetry, throttle: car.telemetry.operation.running ? throttle : 0 }, { x: p.x, z: p.z, vx: v.x, vz: v.z, rightX: rightX / length, rightZ: rightZ / length }, sources, rainIntensity > 0, rainIntensity, p.y<0&&(garageAt(car.progress,p.x,p.y)||garageExitAt(car.progress,p.x,p.y)?.covered)?0:conditions.wetness*tunnelWetnessFactor(car.progress,offset(),p.y));
+        audio.update({ ...car.telemetry, throttle: car.telemetry.operation.running ? throttle : 0 }, { x: p.x, z: p.z, vx: v.x, vz: v.z, rightX: rightX / length, rightZ: rightZ / length }, sources, rainIntensity > 0, rainIntensity, p.y<0&&(garageAt(car.progress,p.x,p.y)||garageExitAt(car.progress,p.x,p.y)?.covered)?0:conditions.wetness*tunnelWetnessFactor(car.progress,offset(),p.y),!!bus);
       }
       if (!paused && !walking) { glass.step(frameDt, rainIntensity > 0, car.telemetry.speed, rainIntensity); drawGlass(); }
     }
@@ -720,7 +821,17 @@ async function boot(): Promise<void> {
     }
     hudTime += Math.min(frameDt, .1);
     if (hudTime >= .1) {
-      hudTime = 0; if (!paused) { if(walking)updateWalkUI();else {updateHUD(car.telemetry, car.collisionTime > 0); updateRoute();updateExitButton();} } updatePerformance(); updateTiltUI();
+      hudTime = 0; if (!paused) { if(walking){
+        updateWalkUI();
+        if(railWalk){
+          const station=trainRide?trainRideStation(trainRide,traffic.time):railWalk.station;
+          const cue=station&&((walking as StationWalkPose).y>6)?stationTrainArrivals(station,traffic.time).find(a=>a.seconds===0&&a.doors>.95):undefined;
+          const key=cue&&station?`${station.side}:${cue.track}`:'';
+          if(key&&key!==lastStationCue&&cue)audio.announceStation(cue.track,cue.type,cue.destination);
+          audio.rollingTrain(!!trainRide&&!rideTrain(trainRide,traffic.time).stoppedAt);
+          lastStationCue=key;
+        }
+      }else {updateHUD(car.telemetry, car.collisionTime > 0); updateRoute();updateExitButton();updateBus();} } updatePerformance(); updateTiltUI();
     }
   });
 }

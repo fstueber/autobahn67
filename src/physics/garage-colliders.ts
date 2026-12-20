@@ -1,5 +1,7 @@
+import { stationGarageHoles } from '../core/city-station.ts';
+import { CITY_GROUND_HALF } from '../core/city.ts';
 import { garageExitHoles } from '../core/garage-exit.ts';
-import { groundRectangles } from '../core/terrain-holes.ts';
+import { groundSurfaceMesh } from '../core/terrain-holes.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { garageBoxes, garageHole, garageRampMesh, garageRamps, garagesNear } from '../core/garage.ts';
 
@@ -22,7 +24,7 @@ export class GarageColliders {
   sync(progress:number,origin:number):void {
     const g=garagesNear(progress-55,progress+55)[0];
     const cell=Math.floor(progress/160), from=cell*160-160,to=(cell+2)*160;
-    if(cell!==this.holeCell){this.holes=[...garagesNear(from,to).map(garageHole),...garageExitHoles(from,to)];this.holeCell=cell;}
+    if(cell!==this.holeCell){this.holes=[...garagesNear(from,to).map(garageHole),...garageExitHoles(from,to),...stationGarageHoles(from,to)];this.holeCell=cell;}
     const holes=this.holes;
     const key=holes.length?`${cell}:${origin}`:"solid";
     if(g?.id===this.id&&this.ground.length&&key===this.groundKey&&(!g||origin===this.origin))return;
@@ -53,17 +55,22 @@ export class GarageColliders {
       this.ground.push(this.world.createCollider(RAPIER.ColliderDesc.cuboid((x1-x0)/2,.5,(z1-z0)/2).setTranslation((x0+x1)/2,-.5,(z0+z1)/2)));
     };
     if(holes.length){
-      for(const rect of groundRectangles(origin-100000,origin+100000,-500,500,holes))slab(rect.left,rect.right,origin-rect.to,origin-rect.from);
-    }else slab(-500,500,-100000,100000);
+      // Do not use cuboids to partition a cutting: their vertical
+      // interior faces can obstruct the vehicle while it climbs to the portal.
+      // A single horizontal mesh matches the visible openings; only the
+      // deliberately modelled tunnel walls are vertical collision barriers.
+      const m=groundSurfaceMesh(from,to,-CITY_GROUND_HALF,CITY_GROUND_HALF,holes,origin);
+      if(m.indices.length)this.ground.push(this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.vertices,m.indices).setFriction(.4)));
+    }else slab(-CITY_GROUND_HALF,CITY_GROUND_HALF,-100000,100000);
     this.groundKey=key;
     }
     this.id=g?.id;this.origin=origin;
   }
-  contact(chassis:RAPIER.Collider):{touching:boolean;entered:boolean}{
+  contact(chassis:RAPIER.Collider,rear?:RAPIER.Collider):{touching:boolean;entered:boolean}{
     let touching=false;
-    this.world.contactPairsWith(chassis,other=>{
+    for(const body of rear?[chassis,rear]:[chassis])this.world.contactPairsWith(body,other=>{
       if(!this.containsBarrier(other))return;
-      this.world.contactPair(chassis,other,m=>{if(m.numSolverContacts()>0)touching=true;});
+      this.world.contactPair(body,other,m=>{if(m.numSolverContacts()>0)touching=true;});
     });
     const entered=touching&&!this.touching;this.touching=touching;return {touching,entered};
   }

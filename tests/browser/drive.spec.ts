@@ -576,7 +576,7 @@ test('minimal cockpit is exactly one compact row in landscape; More never moves 
     await page.evaluate(() => { document.getElementById('more-panel')!.hidden = true; });
     const issues = await page.evaluate(() => {
       const row = document.querySelector('.driving-row')!;
-      const children = [...row.children];
+      const children = [...row.children].filter(el=>!el.hasAttribute('hidden'));
       const expected = ['quick-left','wheel','quick-right','mini-dashboard','more','brake','gas'];
       const actual = children.map(el => el.id || el.className);
       const issues: string[] = [];
@@ -589,7 +589,7 @@ test('minimal cockpit is exactly one compact row in landscape; More never moves 
         if (innerHeight<=430 && row.getBoundingClientRect().height>innerHeight*.28) issues.push('row too tall');
       }
       if (document.querySelectorAll('.topbar').length) issues.push('obsolete windscreen toolbar');
-      if (document.querySelectorAll('.driving-row button').length!==5) issues.push('extra permanent controls');
+      if (document.querySelectorAll('.driving-row button:not([hidden])').length!==5) issues.push('extra permanent controls');
       if (document.querySelector('.fuel-heading')!.scrollWidth>document.querySelector('.fuel-heading')!.clientWidth+1) issues.push('fuel text clipped');
       return issues;
     });

@@ -30,7 +30,7 @@ test('rural traffic transfers motorway cars, stops at a red light and merges wit
  for(let i=0;i<60*450;i++){const v=traffic.vehicles[0];if(!v)break;p=v.progress;time+=1/60;
   // Hold red while approaching the crossing, then release it.
   const atSignal=p>r.signal!-120&&p<r.signal!;
-  const clock=atSignal&&!stopped?30:1;
+  const clock=p<r.exit+480?30:atSignal&&!stopped?30:1;
   result=traffic.step(undefined,[],clock,0,p);
   const now=traffic.vehicles[0];if(now&&atSignal&&!stopped&&now.speed<.1){assert.ok(now.progress+2.325<=r.signal!-8+1e-6);stopped=true;}
   if(now&&now.progress>r.signal!)passed=true;
@@ -116,4 +116,18 @@ test('forward motorway visitors queue safely behind tractors on the rural route'
   if(v&&tractor&&tractor.progress>v.progress){const gap=tractor.progress-v.progress-(VEHICLE_LENGTH.tractor+VEHICLE_LENGTH.sedan)/2;assert.ok(gap>=1.99);if(gap<30&&v.speed<11)caught=true;}
  }
  assert.ok(caught,'forward car caught up to a tractor and matched its speed');
+});
+
+
+test('a transferred motorway car stops before a red interchange signal and continues on green',()=>{
+ const r=ruralRoute(0),traffic=new RuralTraffic();let p=r.exit,stopped=false,passed=false;
+ traffic.step(undefined,[{...car,progress:p}],0,0,p);
+ for(let i=0;i<60*150;i++){
+  const v=traffic.vehicles[0];assert.ok(v);p=v.progress;
+  traffic.step(undefined,[],stopped?30:0,0,p);
+  const now=traffic.vehicles[0];assert.ok(now);
+  if(!stopped&&now.progress>r.exit+450&&now.speed<.1){assert.ok(now.progress+2.325<r.exit+480-8);stopped=true;}
+  if(now.progress>r.exit+500){passed=true;break;}
+ }
+ assert.ok(stopped);assert.ok(passed);
 });

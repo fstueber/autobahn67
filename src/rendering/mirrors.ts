@@ -79,7 +79,7 @@ export class DrivingMirrors {
    * to keep the mirrors steady during minor suspension movement. The sky's 800 m dome
    * remains inside the 850 m far plane; short fog masks the finite rear traffic window.
    */
-  update(scene: THREE.Scene, position: THREE.Vector3, yaw: number, mainScale: number, now: number): void {
+  update(scene: THREE.Scene, position: THREE.Vector3, yaw: number, mainScale: number, now: number, bus=false): void {
     if (this.profile !== mirrorProfile(this.quality, mainScale)) this.layout(mainScale);
     const profile = this.profile!;
     const visible = MIRROR_IDS.filter(id => !!this.views.get(id)!.target);
@@ -97,7 +97,7 @@ export class DrivingMirrors {
       for (const id of due) {
         const view = this.views.get(id)!, pose = MIRROR_POSES[id];
         if (!view.target) continue;
-        this.local.set(pose.x, pose.y, pose.z).applyQuaternion(this.heading);
+        this.local.set(bus ? (id==='rear'?0:Math.sign(pose.x)*1.48):pose.x, bus ? .65 : pose.y, bus ? -5.25 : pose.z).applyQuaternion(this.heading);
         view.camera.position.copy(position).add(this.local);
         this.direction.set(pose.outward, 0, 1).applyQuaternion(this.heading);
         view.camera.lookAt(this.look.copy(view.camera.position).add(this.direction));

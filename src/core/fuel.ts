@@ -54,8 +54,10 @@ export class FuelTank {
   private recentLitres = BASE_CONSUMPTION * this.recentMetres / 100000;
   private lastFlow = 0;
 
-  constructor(initialLitres = STARTING_FUEL) {
-    this.remaining = clamp(Number.isFinite(initialLitres) ? initialLitres : STARTING_FUEL, 0, TANK_CAPACITY);
+  readonly capacity: number;
+  constructor(initialLitres = STARTING_FUEL, capacity = TANK_CAPACITY) {
+    this.capacity = capacity;
+    this.remaining = clamp(Number.isFinite(initialLitres) ? initialLitres : STARTING_FUEL, 0, this.capacity);
   }
   get empty(): boolean { return this.remaining === 0; }
 
@@ -88,7 +90,7 @@ export class FuelTank {
 
   /** Add fuel up to tank capacity. The caller decides when refuelling is permitted. */
   refuel(litres: number): number {
-    const added = Math.min(TANK_CAPACITY - this.remaining, positive(litres));
+    const added = Math.min(this.capacity - this.remaining, positive(litres));
     this.remaining += added;
     this.clearFlow();
     return added;
@@ -96,7 +98,7 @@ export class FuelTank {
 
   get telemetry(): FuelTelemetry {
     const average = Math.max(MIN_ESTIMATED_CONSUMPTION, this.recentLitres / Math.max(1, this.recentMetres) * 100000);
-    return { litres: this.remaining, capacity: TANK_CAPACITY, fraction: this.remaining / TANK_CAPACITY,
+    return { litres: this.remaining, capacity: this.capacity, fraction: this.remaining / this.capacity,
       low: this.remaining <= LOW_FUEL, empty: this.empty, flow: this.lastFlow, average,
       rangeKm: this.remaining / average * 100 };
   }

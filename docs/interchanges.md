@@ -1,6 +1,6 @@
 # Autobahn interchanges and bridges
 
-Version 0.4.26 rebuilds the grade-separated connections introduced in 0.4.20 as diamond interchanges. A continuous two-way Landstraße crosses the motorway and connects two separate ramp junctions. Four one-way ramps allow access to and from both carriageways. The existing rural bypass remains connected on the eastern side; the western country road continues to successive interchanges.
+Version 0.4.26 rebuilds the grade-separated connections introduced in 0.4.20 as diamond interchanges. A continuous two-way Landstraße crosses the motorway and connects two separate ramp junctions. Four one-way ramps allow access to and from both carriageways. The existing rural bypass remains connected on the eastern side; the western country road continues to successive interchanges. Since 0.4.31, both sides of the overpass also continue straight into urban gateway corridors with dense buildings, extra city bridges and ambient traffic.
 
 ## First interchange
 
@@ -36,3 +36,22 @@ Existing forward rural AI uses the new eastern exit, turns onto the crossroad an
 ## Continuous eastern Landstraße (0.4.27)
 
 Before the original distant motorway entrance, the main rural road now branches into a two-way continuation. It connects to the transverse Landstraße at the next interchange; the original motorway entry remains available. Both the western and eastern country roads are therefore continuous. Procedural hills and trees are checked against the full footprint of motorway, rural, scenic, interchange, garage and service-road geometry, and are relocated or omitted if obstructing a road.
+
+
+## Straight transverse road and paired exits (0.4.30)
+
+The road across the Autobahn continues straight beyond the eastern and western longitudinal roads, rather than ending at their junctions. Broad 45 m outer bends link alternating pairs of adjacent crossings on each side, forming continuous connections. The road surface, recovery bounds, terrain clearance, and schematic map use the same bands. Both motorway ramp junctions have coordinated traffic lights and right-hand stop lines, with a clearance phase between conflicting approaches. Forward rural cars and scheduled buses wait for green on the motorway exit. The other ramp and outer-road routes remain player-driven. The longitudinal country roads yield at the transverse crossing.
+
+The distant forward entrance at km 5.2 now has a matching exit from the reverse carriageway. Its 300 m auxiliary section leads into a gradually curving connector to the western country road (650 m total). Drivers yield before joining the western road. The central median remains solid; the outer guardrail openings reflect the ramp geometry on both carriageways. The B5 tunnel remains a dedicated one-way garage exit, not a public motorway access road.
+
+
+## Urban bridge corridors (0.4.31)
+
+The transverse bridge road no longer feels like a short rural stub outside the interchange. Both the western and eastern sides now continue much farther as straight urban avenues. This gives the overpass a clearer destination and lets the player drive directly toward a larger city skyline instead of immediately facing a tight bend.
+
+The visible city is decorative rather than a fully simulated street grid. It adds dense mid-rise and high-rise building clusters, secondary overpasses spanning the avenue, and animated ambient traffic on both city approaches. The existing drivable interchange, signals, recovery bounds and navigation map still use the shared road geometry; the added city traffic is a visual ambience layer and does not yet participate in collision or route planning.
+
+
+## Drivable city districts (0.4.32)
+
+The urban approaches are now connected to full street grids on both sides. See [City districts](city-districts.md) for the shared geometry, traffic lights, traffic simulation and current limits. This supersedes the visual-only city corridors described above.

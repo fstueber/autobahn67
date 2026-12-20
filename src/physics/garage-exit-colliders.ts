@@ -32,9 +32,9 @@ export class GarageExitColliders {
     }
     this.origin=origin;
   }
-  contact(chassis:RAPIER.Collider):{touching:boolean;entered:boolean}{
+  contact(chassis:RAPIER.Collider,rear?:RAPIER.Collider):{touching:boolean;entered:boolean}{
     let touching=false;
-    this.world.contactPairsWith(chassis,other=>{if(this.containsBarrier(other))this.world.contactPair(chassis,other,m=>{if(m.numSolverContacts()>0)touching=true;});});
+    for(const body of rear?[chassis,rear]:[chassis])this.world.contactPairsWith(body,other=>{if(this.containsBarrier(other))this.world.contactPair(body,other,m=>{if(m.numSolverContacts()>0)touching=true;});});
     const entered=touching&&!this.touching;this.touching=touching;return {touching,entered};
   }
 }
