@@ -1,7 +1,22 @@
-import { nearbyTrainDoor, rideTrain, trainRidePose, trainRideStation, trainExitPose, type TrainRide } from './core/train-ride.ts';
+import {initialDeckState,driveDeck,deckWorldPose,rampStep,type DeckState} from './core/ferry-deck.ts';
+import {JourneyMap} from './input/journey-map.ts';
+import {findDestination,airportFacilityNear,advanceAirport,airportPassReady,airportStages,taxiDestinations,requestTaxi,boardRequestedTaxi,ferryForCar,ferryLoadingPoint,ferryCarPose,parseSave,SAVE_KEY,type GameSave,type AirportPass} from './core/journey.ts';
+import {TravelDriver,airportFacilities,travelRoutesNear,type TravelRoute,travelRoutes,travelPose,travelBoarding,createTravelRide,travelRideView,travelExit,networkLift,closestTravelStops,airportLocation,portLocation,regionalStop,regionName,travelRegion,type TravelRide,type TravelStop} from './core/travel-network.ts';
+import {newCabin} from './core/cabin.ts';
+import {anyBusPose,busAlighting,openBusNear,walkInsideBus} from './core/bus-ride.ts';
+import {walkInsideUrban} from './core/urban-ride.ts';
+import { FreeWalkWorld } from './core/free-walk.ts';
+import { urbanRailLine, urbanRailPose } from './core/urban-rail.ts';
+import { urbanLiftNear, useUrbanLift, urbanBoarding, urbanRidePose, urbanExitPose, type UrbanRide } from './core/urban-ride.ts';
+import { city, cityAt,cityBoxes } from './core/city.ts';
+import {hotelLift} from './core/city-interior.ts';
+import { RailOperator, mainRailLine } from './core/rail-operator.ts';
+import { busBoarding, busRidePose, busExit } from './core/bus-ride.ts';
+import { stationShopNear } from './core/station-hub.ts';
+import { nearbyTrainDoor, rideTrain, trainRidePose, walkInsideTrain, toggleTrainSeat, trainRideStation, trainExitPose, type TrainRide } from './core/train-ride.ts';
 import { stationWalkWorld, stationExitPoint, moveStationWalk, nearStationLift, useStationLift, stationWalkLabel, stationWalkSegment, type StationWalkWorld, type StationWalkPose, type StationWalkObstacle } from './core/station-walking.ts';
 import { cityFlyoverAt, cityParkingAt } from './core/city.ts';
-import { cityStationAt, cityStationGarageAt, stationTrainArrivals } from './core/city-station.ts';
+import { cityStation, cityStationAt, cityStationGarageAt, stationTrainArrivals } from './core/city-station.ts';
 import { CityBusService, atCityBusStop } from './core/city-transit.ts';
 import { cityRoad } from './core/city.ts';
 import { BusService, atBusStop, type BusPose } from './core/transit.ts';
@@ -25,7 +40,7 @@ import { DYNAMIC_WEATHER_KEY, parseDynamicWeather, selectPrecipitation, advanceW
 import { CLOCK_KEY, parseClock, advanceClock, clockText, parseClockTime, solarState } from './core/day-night.ts';
 import { WindscreenState, WIPER_LABELS } from './core/wipers.ts';
 import { WindscreenRenderer } from './rendering/windscreen.ts';
-import { parseWeather, WEATHER_KEY } from './core/weather.ts';
+import { parseWeather, weatherProfile, WEATHER_KEY } from './core/weather.ts';
 import { WorkshopSession } from './core/workshop.ts';
 import type { WorkshopStatus } from './core/workshop.ts';
 import { RefuellingSession } from './core/refuelling.ts';
@@ -157,7 +172,7 @@ async function boot(): Promise<void> {
     text(element('bus-stats'),`${bus.transported} boarded · ${bus.onTime} on time · ${bus.missed} missed · ${bus.completed} trips`);
     text(element('bus-status'),bus.busy?'Passenger exchange':bus.doors?'Ready · close doors':bus.held?'Closing':(bus instanceof CityBusService?atCityBusStop(p,bus.next):atBusStop(p,bus.next))?'Open doors':'Closed');
     busDoors.setAttribute('aria-pressed',String(bus.held));busDoors.disabled=bus.busy;
-    scene.busMinute=clock.automatic?clock.minute:720+traffic.time/60;
+    scene.busMinute=clock.automatic?clock.minute:weather.daylight==='night'?0:720+traffic.time/60;
   };
   car.setPumpOccupancy(bay => traffic.stations.occupied(bay)||traffic.oppositeStations.occupied(bay));
   car.setWeather(weather, conditions);
@@ -167,43 +182,211 @@ async function boot(): Promise<void> {
   const walkUI=element('walk-ui'), walkPaused=element('walk-paused');
   const walkingInput=new WalkingInput(element('view'),walkUI);
   const mirrorGroup=document.querySelector<HTMLElement>('.mirrors')!;
+  const freeWorld=new FreeWalkWorld();
+  let freeWalking=false;
+  let lastWalkAudio:{x:number;p:number}|undefined;
   let walking:WalkPose|undefined, walkStation:number|undefined, carDoor:WalkPoint|undefined;
   let fixedWalkObstacles:Obstacle[]=[];
   let railWalk:StationWalkWorld|undefined;
   let trainRide:TrainRide|undefined;
+  let railOperator:RailOperator|undefined;
+  let busRide:string|undefined;let busCabin=newCabin();
+  let urbanRide:UrbanRide|undefined;
+  let networkRide:TravelRide|undefined;let networkDriver:TravelDriver|undefined;
+  let taxiRequest:TravelRoute|undefined,carFerry:TravelRoute|undefined,ferryFrom=0,ferryAlong=4;let deckState:DeckState=initialDeckState();
+  let ferryTransfer:{start:number;from:StationWalkPose;to:StationWalkPose;unload:boolean;fraction:number}|undefined;
+  let airportPass:AirportPass|undefined,journeyDestination:string|undefined,receipt='',tripCount=0;
+  let vehicleChoice='car';let lastThunderCycle=-1;
+  const saveButton=element<HTMLButtonElement>('drive-save'),continueButton=element<HTMLButtonElement>('continue-game');
+  const journeyPanel=element('journey-actions'),journeyStatus=element('journey-status'),journeyChoice=element<HTMLSelectElement>('journey-choice'),journeyAction=element<HTMLButtonElement>('journey-action');
+  const cancelTaxi=element<HTMLButtonElement>('cancel-taxi');
+  cancelTaxi.addEventListener('click',()=>{taxiRequest=undefined;scene.requestedTaxi=undefined;updateJourneyActions();});
+  const ferryAction=element<HTMLButtonElement>('car-ferry');
+  let actionKey='',actionHandler:(()=>void)|undefined;
+  const setJourneyAction=(key:string,label:string,status:string,items:string[],handler?:()=>void)=>{
+    journeyPanel.hidden=false;text(journeyStatus,status);journeyAction.hidden=!handler;journeyAction.disabled=!handler;text(journeyAction,label);
+    journeyChoice.hidden=!items.length;
+    if(actionKey!==key){journeyChoice.replaceChildren(...items.map((item,i)=>new Option(item,String(i))));actionKey=key;}
+    actionHandler=handler;
+  };
+  journeyAction.addEventListener('click',()=>{if(!paused&&walking)actionHandler?.();});
+  const updateJourneyActions=()=>{
+    journeyPanel.hidden=true;cancelTaxi.hidden=true;actionHandler=undefined;
+    if(!walking||networkRide||trainRide||busRide||urbanRide||railOperator||networkDriver||!freeWalking)return;
+    const pos=walking as StationWalkPose,region=travelRegion(pos.progress),airport=airportFacilityNear(pos);
+    if(airport){
+      const stage=airportStages.indexOf(airport.stage),allowed=stage===0||airportPass?.region===region&&airportPass.stage===stage;
+      const next=airportPass?.region===region&&airportPassReady(airportPass,region);
+      setJourneyAction('airport:'+airport.stage,airport.stage==='gate'?'Validate boarding pass':airport.name,
+        next?'Boarding pass ready · wait for your plane':allowed?airport.name+' · '+(stage===0?'Start your journey':'Complete this step'):'Next: '+airportStages[airportPass?.region===region?airportPass.stage:0],[],
+        allowed?()=>{airportPass=advanceAirport(airportPass,region,airport.stage)??airportPass;receipt=airportPassReady(airportPass,region)?'Airport boarding pass validated':'Airport · '+airport.name+' completed';updateJourneyActions();}:undefined);
+      return;
+    }
+    const shop=railWalk&&stationShopNear(railWalk.station,pos);
+    if(shop){setJourneyAction('shop:'+shop.name,'Purchase',receipt||shop.name+' · Select item',Array.from(shop.items),()=>{const item=shop.items[Number(journeyChoice.value)];if(item){receipt=shop.name+' · '+item+' · Receipt';updateJourneyActions();}});return;}
+    if(taxiRequest){
+      cancelTaxi.hidden=false;
+      const t=travelPose(taxiRequest,traffic.time),a=taxiRequest.stops[0].access,d=Math.hypot(pos.x-a.x,pos.progress-a.progress);
+      setJourneyAction('taxi:'+taxiRequest.id,'Board requested taxi',
+        t.stop===0?`Taxi waiting at pickup · ${Math.round(d)} m`:`Taxi arriving in ${Math.ceil(t.seconds)} s · pickup ${Math.round(d)} m`,[],
+        t.stop===0&&d<=3.2?()=>{const r=taxiRequest;if(!r||!boardRequestedTaxi(r,pos,traffic.time))return;networkRide=createTravelRide(r);scene.travelRide=r;walking=travelRideView(networkRide,traffic.time,{...pos,yaw:travelPose(r,traffic.time).yaw});scene.walking=walking;updateWalkUI();updateJourneyActions();}:undefined);
+      return;
+    }
+    const options=taxiDestinations(pos);
+    if(options.length)setJourneyAction('taxi-stand:'+options.map(o=>o.name).join('|'),'Request taxi','Choose your destination',options.map(o=>o.name),()=>{taxiRequest=requestTaxi(pos,Number(journeyChoice.value),traffic.time);scene.requestedTaxi=taxiRequest;updateJourneyActions();});
+  };
+  const journeyLocation=()=>walking?{...walking,y:walking.y??0}:busPose();
+  const map=new JourneyMap(element<HTMLDialogElement>('journey-map'),element<HTMLCanvasElement>('map-canvas'),element<HTMLSelectElement>('map-destination'),element('map-summary'),id=>{journeyDestination=id;updateGps();});
+  const updateGps=()=>{
+    const p=journeyLocation(),target=journeyDestination&&findDestination(journeyDestination);
+    for(const id of ['drive-gps','walk-gps']){const el=element(id);el.hidden=!target;if(target){const dx=target.x-p.x,dp=target.progress-p.progress,angle=Math.atan2(-dx,dp)-p.yaw,b=Math.atan2(Math.sin(angle),Math.cos(angle));text(el,`${target.name} · ${Math.round(Math.hypot(dx,dp))} m · ${Math.abs(b)<.5?'ahead':Math.abs(b)>2.6?'behind':b>0?'left':'right'}`);}}
+  };
+  const openMap=()=>{if(!started||graphicsLost)return;if(!paused)pause();const p=journeyLocation();map.open(p,traffic.allVehicles().map(v=>{const a=trafficPose(v,0);return {x:a.x,progress:v.progress,y:a.y,speed:v.speed};}),journeyDestination);};
+  element('walk-map').addEventListener('click',openMap);element('drive-map').addEventListener('click',openMap);
+  const updateFerry=()=>{
+    const p=busPose(),q=carFerry&&travelPose(carFerry,traffic.time),ready=!bus&&p.speed<.5&&ferryForCar(p,traffic.time);
+    ferryAction.hidden=!carFerry&&!ready;ferryAction.disabled=!!ferryTransfer||!!carFerry&&!(q?.stop!==undefined&&q.stop!==ferryFrom&&q.doors>.95&&q.seconds>6);
+    text(ferryAction,carFerry?(ferryTransfer?'Ramp · select D and accelerate':ferryAction.disabled?'Car ferry · crossing / waiting':'Unload car'):'Load car on ferry');
+  };
+  ferryAction.addEventListener('click',()=>{
+    if(paused||walking||bus||ferryTransfer)return;
+    const p=busPose(),from={...p,y:p.y-car.profile.spawnY,pitch:0};
+    if(carFerry){const q=travelPose(carFerry,traffic.time);if(q.stop===undefined||q.stop===ferryFrom||q.doors<.95||q.seconds<6)return;const bay=ferryLoadingPoint(carFerry,q.stop);ferryTransfer={start:traffic.time,from,to:{...bay,yaw:-Math.PI/2,pitch:0},unload:true,fraction:0};car.selectGear('P',0);}
+    else{const f=p.speed<.5&&ferryForCar(p,traffic.time);if(!f)return;cancelCruise();carFerry=f.route;ferryFrom=f.stop;ferryAlong=4;deckState=initialDeckState();car.selectGear('P',0);ferryTransfer={start:traffic.time,from,to:deckWorldPose(travelPose(carFerry,traffic.time),deckState),unload:false,fraction:0};}
+    input.clear();updateFerry();scene.render(car,true);
+  });
+  const readSaved=()=>{try{return parseSave(localStorage.getItem(SAVE_KEY));}catch{return undefined;}};
+  continueButton.hidden=!readSaved();
+  const saveGame=()=>{
+    const p=busPose(),t=car.telemetry;
+    const state:GameSave={schema:1,version:'0.4.97',mode:walking?(networkRide?'network':railOperator||networkDriver?'rail':trainRide||busRide||urbanRide?'bus':'walk'):'car',
+      car:{x:p.x,progress:p.progress,y:p.y,yaw:p.yaw,kind:car.profile.kind,fuel:t.fuel.litres,health:t.condition.health,temperature:t.condition.temperature,distance:t.distance,doubleDecker:!!car.profile.doubleDecker,articulated:!!car.profile.articulated,engineRunning:t.operation.running,parkingBrake:t.operation.parkingBrake},
+      walk:walking?{...walking,y:walking.y??0}:undefined,parkedDoor:carDoor?{...carDoor,y:(carDoor as WalkPose).y??0}:undefined,destination:journeyDestination,airport:airportPass,receipt:receipt||undefined,
+      time:traffic.time,routeId:networkRide?.route.id,cab:networkRide?{along:networkRide.cabin.along,side:networkRide.cabin.across,seated:networkRide.cabin.seated}:undefined,tripCount,vehicleChoice,
+      ferry:carFerry?{id:carFerry.id,from:ferryFrom,along:ferryAlong,phase:carFerry.phase,deck:deckState,transfer:ferryTransfer}:undefined,
+      routePhase:networkRide?.route.phase,networkDriver:networkDriver?.snapshot(),railOperator:railOperator?.snapshot(),
+      busProgress:bus?.saveProgress(),
+      taxi:taxiRequest?.request?{pickup:taxiRequest.stops[0].access,target:taxiRequest.stops[1].name,requested:taxiRequest.request.requested,depart:taxiRequest.request.depart}:undefined,
+      train:trainRide,urban:urbanRide?{id:urbanRide.line.id,cabin:urbanRide.cabin}:undefined};
+    const output=element(walking?'walk-save-status':'drive-save-status');
+    try{localStorage.setItem(SAVE_KEY,JSON.stringify(state));saveClock();saveWeather();saveSettings();saveAudio();text(output,'Game saved in this browser.');continueButton.hidden=false;}catch{text(output,'Could not save: browser storage is unavailable.');}
+  };
+  saveButton.addEventListener('click',saveGame);element('walk-save').addEventListener('click',saveGame);
+
+  const leaveDriver=element<HTMLButtonElement>('leave-driver');
+  const networkAction=element<HTMLButtonElement>('network-action'),networkLiftButton=element<HTMLButtonElement>('network-lift'),travelGuide=element('travel-guide'),travelSelect=element<HTMLSelectElement>('travel-stop');
+  let guideCell='',guideStops:ReturnType<typeof closestTravelStops>=[];
+  const urbanLift=element<HTMLButtonElement>('urban-lift'),urbanAction=element<HTMLButtonElement>('urban-action');
+  const busRideAction=element<HTMLButtonElement>('bus-ride-action'),seatAction=element<HTMLButtonElement>('train-seat');
+  const allBusRuns=()=>[...traffic.cityTransit.runs,...traffic.transit.runs];
+  const ridingBus=()=>allBusRuns().find(r=>r.vehicle.id===busRide);
   let lastStationCue='';
   const trainAction=element<HTMLButtonElement>('train-action');
   const stationCar=():StationWalkObstacle=>{const p=car.body.translation();return {...parkedCar(),bottom:p.y-.8,top:p.y+.8};};
-  const parkedCar=():Obstacle=>{const p=car.body.translation(),q=car.body.rotation();return {x:p.x,progress:car.progress,yaw:Math.atan2(2*(q.w*q.y+q.x*q.z),1-2*(q.y*q.y+q.x*q.x)),width:1.9,length:4.65};};
+  const parkedCar=():Obstacle=>{const p=car.body.translation(),q=car.body.rotation();return {x:p.x,progress:car.progress,yaw:Math.atan2(2*(q.w*q.y+q.x*q.z),1-2*(q.y*q.y+q.x*q.x)),width:car.profile.halfWidth*2,length:car.profile.halfLength*2};};
+  const movingWalkObstacles=(p:StationWalkPose):StationWalkObstacle[]=>traffic.allVehicles().filter(v=>Math.abs(v.progress-p.progress)<18).flatMap(v=>{const a=trafficPose(v,0);if(Math.abs(a.x-p.x)>18||Math.abs(a.y-p.y)>2)return [];return [{x:a.x,progress:v.progress,yaw:a.yaw,width:VEHICLE_WIDTH[v.kind],length:VEHICLE_LENGTH[v.kind],bottom:a.y,top:a.y+(v.kind==='truck'||v.kind==='bus'?3.8:1.55)}];});
   const walkingObstacles=(fixed:readonly Obstacle[]):Obstacle[]=>[...fixed,parkedCar(),...[...traffic.stations.vehicles,...traffic.oppositeStations.vehicles].map(v=>{const p=trafficPose(v,0);return {x:p.x,progress:v.progress,yaw:p.yaw,width:VEHICLE_WIDTH[v.kind],length:VEHICLE_LENGTH[v.kind]};})];
-  const nearCar=()=>!trainRide&&!!walking&&!!carDoor&&walkDistance(walking,carDoor)<=1.8&&(railWalk?stationWalkSegment(railWalk,walking as StationWalkPose,carDoor as StationWalkPose,[stationCar()]):walkStation!==undefined&&walkSegment(walkStation,walking,carDoor,walkingObstacles(fixedWalkObstacles)));
-  const updateWalkUI=()=>{if(!walking||!carDoor)return;
-    const liftPanel=element('station-lift');liftPanel.hidden=!!trainRide||!railWalk||!nearStationLift(railWalk,walking as StationWalkPose);
-    trainAction.hidden=true;
+  const nearCar=()=>!networkRide&&!trainRide&&!busRide&&!urbanRide&&!!walking&&!!carDoor&&walkDistance(walking,carDoor)<=1.8&&(freeWalking?freeWorld.segment(walking as StationWalkPose,carDoor as StationWalkPose,[stationCar()]):railWalk?stationWalkSegment(railWalk,walking as StationWalkPose,carDoor as StationWalkPose,[stationCar()]):walkStation!==undefined&&walkSegment(walkStation,walking,carDoor,walkingObstacles(fixedWalkObstacles)));
+  const updateWalkUI=()=>{if(!walking)return;
+    urbanLift.hidden=urbanAction.hidden=networkAction.hidden=networkLiftButton.hidden=travelGuide.hidden=leaveDriver.hidden=true;
+    element<HTMLButtonElement>('enter-car').hidden=!carDoor;
+    const railControls=element('rail-controls');railControls.hidden=!railOperator&&!networkDriver;const platform=element<HTMLButtonElement>('rail-platform');platform.hidden=!networkDriver?.route.bypass;platform.disabled=!networkDriver?.canSelectPlatform;platform.textContent='Gleis '+(networkDriver?.platform??1)+' · Change';
+    element('rail-speed').textContent=networkDriver?Math.round(networkDriver.speed*3.6)+' km/h':railOperator?Math.round(railOperator.speed*3.6)+' km/h':'';
+    if(networkDriver){
+      const op=networkDriver;
+      element('station-lift').hidden=trainAction.hidden=seatAction.hidden=busRideAction.hidden=true;element<HTMLButtonElement>('enter-car').hidden=true;
+      text(element('walk-location'),op.route.name+' · '+op.route.stops[op.next].name);const label=element('walk-product');label.hidden=false;text(label,`Signal ${op.signal} · Limit ${Math.round(op.route.speed*3.6)} km/h · ${Math.round(op.remaining)} m`);
+      text(element('walk-hint'),op.notice+(op.route.bypass?' · Platform '+op.platform+' · '+(op.interlocking.locked(op.route.id)?'Route locked':'Points available'):'')+(op.scheduled?' · '+Math.round(op.elapsed-op.scheduled)+' s vs arrival':''));const doors=element<HTMLButtonElement>('rail-doors');doors.textContent=op.doorTarget?'Close doors':'Open doors';doors.disabled=!op.atStop;
+      leaveDriver.hidden=!op.exit(walking as StationWalkPose);return;
+    }
+    if(railOperator){
+      const op=railOperator;
+      element('station-lift').hidden=trainAction.hidden=seatAction.hidden=busRideAction.hidden=true;
+      element<HTMLButtonElement>('enter-car').hidden=true;
+      text(element('walk-location'),`${op.line.kind.toUpperCase()} · ${op.next.name}`);
+      const label=element('walk-product');label.hidden=false;text(label,`Signal ${op.signal} · Limit ${op.line.limit} km/h · ${Math.round(op.remaining)} m · Stops ${op.stopsServed}`);
+      text(element('walk-hint'),op.notice+` · ${op.scheduled?Math.round(op.elapsed-op.scheduled)+' s vs arrival':'Ready for departure'}`);
+      const doors=element<HTMLButtonElement>('rail-doors');doors.textContent=op.doorTarget?'Close doors':'Open doors';doors.disabled=!op.atStop;
+      return;
+    }
+    if(!carDoor&&!freeWalking)return;
+    const liftPanel=element('station-lift');liftPanel.hidden=!!networkRide||!!trainRide||!!busRide||!!urbanRide||!railWalk||!nearStationLift(railWalk,walking as StationWalkPose);
+    trainAction.hidden=true;seatAction.hidden=true;busRideAction.hidden=true;
+    if(networkRide){
+      const r=networkRide.route,t=travelPose(r,traffic.time);text(element('walk-location'),r.name+' · '+(t.stop===undefined?(t.flightPhase??'En route'):r.stops[t.stop].name));
+      const info=element('walk-product');info.hidden=false;text(info,`Next: ${r.stops[t.next].name} · ${Math.ceil(t.seconds)} s · ${Math.round(t.speed*3.6)} km/h`);
+      text(element('walk-hint'),r.kind==='taxi'?'Taxi passenger · leave at the chosen stop':'Walk inside the vehicle or sit down · alight only at an open door');
+      seatAction.hidden=r.kind==='taxi';text(seatAction,networkRide.cabin.seated?'Stand up':'Sit down');
+      networkAction.hidden=false;networkAction.disabled=!travelExit(networkRide,traffic.time,walking as StationWalkPose);text(networkAction,'Leave '+r.kind);
+      return;
+    }
+    if(urbanRide&&railWalk){
+      const t=urbanRailPose(urbanRide.line,traffic.time),line=urbanRide.line;
+      text(element('walk-location'),`${line.kind==='tram'?'Straßenbahn':'U-Bahn'} · ${t.stoppedAt===undefined?'Unterwegs':line.stops[t.stoppedAt].name}`);
+      const label=element('walk-product');label.hidden=false;text(label,t.stoppedAt!==undefined?`Abfahrt in ${Math.ceil(t.departure)} s`:'Fahrt zur nächsten Station');
+      text(element('walk-hint'),'Walk through the carriage or sit down · Leave at open doors');seatAction.hidden=false;text(seatAction,urbanRide.cabin?.seated?'Stand up':'Sit down');
+      urbanAction.hidden=false;urbanAction.disabled=!urbanExitPose(railWalk,urbanRide,traffic.time,walking as StationWalkPose);text(urbanAction,'Leave '+line.kind);
+      element<HTMLButtonElement>('enter-car').disabled=true;return;
+    }
+    const run=ridingBus();
+    if(run){
+      text(element('walk-location'),`Bus ${run.service.line} · ${run.service.target}`);
+      const label=element('walk-product');label.hidden=false;text(label,`Next: ${run.service.next.name}`);
+      text(element('walk-hint'),'Walk down the aisle or sit down · Leave at open doors');seatAction.hidden=false;text(seatAction,busCabin.seated?'Stand up':'Sit down');
+      busRideAction.hidden=false;busRideAction.disabled=!busAlighting(run,walking as StationWalkPose);text(busRideAction,'Leave bus');
+      element<HTMLButtonElement>('enter-car').disabled=true;return;
+    }
     if(trainRide){
       const train=rideTrain(trainRide,traffic.time),station=trainRideStation(trainRide,traffic.time);
       const destination=train.direction===1?'Oststadt Hbf':'Weststadt Hbf';
       const exit=station&&trainExitPose(stationWalkWorld(station),trainRide,traffic.time);
       text(element('walk-location'),`${train.type} · Gleis ${train.track} · ${station?.name??'→ '+destination}`);
       const arrivals=element('walk-product');arrivals.hidden=false;text(arrivals,station?(train.doors>.95?'Doors open · You can alight':'Doors closing/opening'):`Travelling to ${destination}`);
-      text(element('walk-hint'),'Look around the coach · Your car stays parked in its original garage');
+      text(element('walk-hint'),trainRide.seated===false?'Walk through the train gangways · Car remains parked':'Look around or stand up · Car remains parked');
+      seatAction.hidden=false;text(seatAction,trainRide.seated===false?'Sit down':'Stand up');
       trainAction.hidden=false;trainAction.disabled=!exit;text(trainAction,exit?'Leave train':'Wait for next stop');
       element<HTMLButtonElement>('enter-car').disabled=true;return;
     }
+    if(freeWalking){
+      const p=walking as StationWalkPose,district=cityAt(p.progress,p.x),hotel=district&&hotelLift(cityBoxes(district),p),lift=networkLift(p),board=travelBoarding(p,traffic.time);
+      if(hotel){networkLiftButton.hidden=false;text(networkLiftButton,hotel.level===0?'Hotel lift · Ground floor':`Hotel lift · Floor ${hotel.level}`);}
+      else if(lift){networkLiftButton.hidden=false;text(networkLiftButton,lift.destination.y<-.3?'Lift to connecting metro':'Lift to street');}
+      if(board){networkAction.hidden=false;networkAction.disabled=board.route.kind==='airplane'&&airportPass?.region===travelRegion(p.progress)&&!airportPassReady(airportPass,travelRegion(p.progress));text(networkAction,networkAction.disabled?'Complete airport procedure':'Board '+board.route.name);}
+      if(Math.abs(p.y)<.3){
+        travelGuide.hidden=false;const key=`${Math.floor(p.x/45)}:${Math.floor(p.progress/45)}`;
+        if(guideCell!==key){const previous=travelSelect.selectedOptions[0]?.dataset.key;guideCell=key;guideStops=closestTravelStops(p,8);
+          travelSelect.replaceChildren(...guideStops.map((v,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent=v.stop.name+' · '+v.route.name;o.dataset.key=v.route.id+v.stop.name;return o;}));
+          const saved=Array.from(travelSelect.options).find(o=>o.dataset.key===previous);if(saved)travelSelect.value=saved.value;
+        }
+        const target=guideStops[Number(travelSelect.value)||0];
+        if(target){const dx=target.stop.access.x-p.x,dp=target.stop.access.progress-p.progress,angle=Math.atan2(-dx,dp)-p.yaw,b=Math.atan2(Math.sin(angle),Math.cos(angle));
+          const instruction=Math.abs(b)<.38?'straight ahead':Math.abs(b)>2.6?'behind you':b>0?'to your left':'to your right';
+          const pose=travelPose(target.route,traffic.time);text(element('travel-direction'),`${Math.round(Math.hypot(dx,dp))} m · ${instruction}${pose.stop===target.route.stops.indexOf(target.stop)?' · Vehicle at stop':''}`);
+        }
+      }
+    }
     if(railWalk){
       const pose=walking as StationWalkPose,station=railWalk.station;
-      text(element('walk-location'),`${station.name} · ${stationWalkLabel(pose,station)}`);
+      text(element('walk-location'),`${station.name} · ${Math.abs(pose.y)<.2&&(pose.x<station.left||pose.x>station.right||pose.progress>station.hallTo+12||pose.progress<station.accessFrom)?'City streets':stationWalkLabel(pose,station)}`);
       const arrivals=element('walk-product');arrivals.hidden=pose.y<-.3;
       const schedule=stationTrainArrivals(station,traffic.time);
       if(!arrivals.hidden)text(arrivals,schedule.map(a=>`Gleis ${a.track} · ${a.type} · ${a.destination} · ${a.seconds===0?'Ab '+a.departure+' s':'An '+a.seconds+' s'}`).join(' | '));
+      const lift=urbanLiftNear(railWalk,pose);
+      if(lift){urbanLift.hidden=false;text(urbanLift,lift.up?`Lift to ${lift.line.kind} platform`:'Lift to street');text(element('walk-location'),lift.line.stops[lift.index].name);}
+      const urban=urbanBoarding(railWalk,pose,traffic.time);
+      if(urban){urbanAction.hidden=false;urbanAction.disabled=false;text(urbanAction,`Board ${urban.line.kind}`);}
+      const shop=stationShopNear(station,pose);if(shop){arrivals.hidden=false;text(arrivals,`${shop.name} · ${shop.items.join(' | ')}`);}
+      const waitingBus=openBusNear(pose,allBusRuns());
+      if(waitingBus){busRideAction.hidden=false;busRideAction.disabled=false;text(busRideAction,`Board bus ${waitingBus.service.line}`);}
       const door=nearbyTrainDoor(railWalk,pose,traffic.time);
       if(door){trainAction.hidden=false;trainAction.disabled=false;text(trainAction,`Board ${door.train.type} · Gleis ${door.train.track}`);}
-      const carLevel=Math.max(1,Math.min(5,Math.round(-((carDoor as StationWalkPose).y??0)/3.8)));
+      const carLevel=Math.max(0,Math.min(5,Math.round(-((carDoor as StationWalkPose|undefined)?.y??0)/3.8)));
       const hint=pose.y<-.3?'Follow the lift signs to the hall · or walk up the ramps':pose.y>8.3?'Transfer bridge · Follow the escalator to your track':pose.y>6?'Walk to the escalators · Board an open train door':'Follow the ramp to Gleis 6 · Lift to B1–B5';
-      text(element('walk-hint'),`${hint} · Car B${carLevel}, ${Math.ceil(walkDistance(pose,carDoor))} m (horizontal)`);
+      text(element('walk-hint'),`${hint} · Car ${carLevel?'B'+carLevel:'street'}, ${carDoor?Math.ceil(walkDistance(pose,carDoor))+' m (horizontal)':'not parked nearby'}`);
       element<HTMLButtonElement>('enter-car').disabled=!nearCar();return;
     }
-    if(walkStation===undefined)return;
+    if(freeWalking){const locationId=stationAt(walking.progress,roadOffset(walking.x,walking.progress));const product=locationId!==undefined&&insideKiosk(locationId,walking)?nearbyProduct(locationId,walking):undefined;const waitingBus=openBusNear(walking as StationWalkPose,allBusRuns());if(waitingBus){busRideAction.hidden=false;busRideAction.disabled=false;text(busRideAction,'Board bus '+waitingBus.service.line);}text(element('walk-location'),locationId!==undefined&&insideKiosk(locationId,walking)?'Kiosk · Shop & Bistro':'Open world · On foot');element('walk-product').hidden=!product;if(product)text(element('walk-product'),`${product.name} · €${product.price.toFixed(2)}`);text(element('walk-hint'),carDoor?`Parked car ${Math.ceil(walkDistance(walking,carDoor))} m · WASD to walk`:'WASD to walk · drag to look around');element<HTMLButtonElement>('enter-car').disabled=!nearCar();return;}
+    if(walkStation===undefined||!carDoor)return;
     const inside=insideKiosk(walkStation,walking), d=walkDistance(walking,carDoor), product=inside?nearbyProduct(walkStation,walking):undefined;
     text(element('walk-location'),inside?'Kiosk · Shop & Bistro':'Service area · On foot');
     const label=element('walk-product');label.hidden=!product;if(product)text(label,`${product.name} · €${product.price.toFixed(2)} · Browse only`);
@@ -211,7 +394,7 @@ async function boot(): Promise<void> {
     element<HTMLButtonElement>('enter-car').disabled=!nearCar();
   };
   const glassRenderer = new WindscreenRenderer(element<HTMLCanvasElement>('windscreen-effects'));
-  const localRain = () => scene.rainSheltered ? 0 : conditions.intensity;
+  const localRain = () => scene.rainSheltered||weather.climate==='snow'?0:weather.climate==='storm'?1:conditions.intensity;
   const drawGlass = () => { if(walking){element('windscreen-effects').hidden=true;return;} glassRenderer.render(glass, localRain() > 0, solar ? solar.daylight < .35 : weather.daylight === 'night', solar ? 1-solar.daylight : Number(weather.daylight === 'night')); };
   const wiperButton = element<HTMLButtonElement>('wipers');
   const showWipers = () => {
@@ -417,18 +600,19 @@ async function boot(): Promise<void> {
   mirrorQuality.value = settings.mirrorQuality; scene.setMirrorQuality(settings.mirrorQuality);
   showFps.checked = settings.showFps;
   const daylight = element<HTMLSelectElement>('daylight'), precipitation = element<HTMLSelectElement>('precipitation');
+  const climate=element<HTMLSelectElement>('climate'),season=element<HTMLSelectElement>('season');
   const weatherStatus = element('weather-status');
   const clockTime = element<HTMLInputElement>('clock-time'), clockRate = element<HTMLSelectElement>('clock-rate');
   const updateWeatherStatus = () => {
     const phase = solar?.phase ?? (weather.daylight === 'night' ? 'Darkness' : 'Daylight');
     const prefix = clock.automatic ? `${clockText(clock.minute)} · ${phase}` : phase;
-    text(weatherStatus, `${prefix} · ${weather.precipitation === 'auto' || weather.precipitation === 'heavy' ? weatherDescription(conditions) : weather.precipitation === 'rain' ? 'Rain · wet road' : 'Clear · dry road'}`);
+    text(weatherStatus, `${prefix} · ${weather.climate==='snow'?'Snow · low grip':weather.climate==='fog'?'Fog · limited visibility':weather.climate==='storm'?'Thunderstorm · wet road':weather.precipitation === 'auto' || weather.precipitation === 'heavy' ? weatherDescription(conditions) : weather.precipitation === 'rain' ? 'Rain · wet road' : 'Clear · dry road'}`);
     weatherStatus.dataset.rainIntensity = conditions.intensity.toFixed(4);
     weatherStatus.dataset.roadWetness = conditions.wetness.toFixed(4);
-    weatherStatus.hidden = !clock.automatic && weather.daylight === 'day' && weather.precipitation === 'clear';
+    weatherStatus.hidden = !clock.automatic && weather.daylight === 'day' && weather.precipitation === 'clear'&&!weather.climate&&!weather.season;
   };
   const showWeather = () => {
-    daylight.value = clock.automatic ? 'cycle' : weather.daylight; precipitation.value = weather.precipitation;
+    daylight.value = clock.automatic ? 'cycle' : weather.daylight; precipitation.value = weather.precipitation;climate.value=weather.climate??'normal';season.value=weather.season??'summer';
     element('clock-time-setting').hidden = element('clock-rate-setting').hidden = !clock.automatic;
     clockTime.value = clockText(clock.minute); clockRate.value = String(clock.rate);
     updateWeatherStatus();
@@ -436,7 +620,7 @@ async function boot(): Promise<void> {
   };
   let clockVisualElapsed = 0;
   const refreshClock = (refreshMirrors = false) => {
-    scene.busMinute=clock.automatic?clock.minute:720+traffic.time/60;
+    scene.busMinute=clock.automatic?clock.minute:weather.daylight==='night'?0:720+traffic.time/60;
     solar = clock.automatic ? solarState(clock.minute) : undefined;
     scene.setWeather(weather, solar, refreshMirrors, conditions);
     updateWeatherStatus(); clockVisualElapsed = 0;
@@ -447,7 +631,7 @@ async function boot(): Promise<void> {
     if (selectedTime !== undefined && clockTime.value !== clockText(clock.minute)) clock.minute = selectedTime;
     clock.rate = clockRate.value === '30' ? 30 : clockRate.value === '120' ? 120 : 60;
     const previousMode = weather.precipitation;
-    weather = parseWeather(JSON.stringify({ daylight: clock.automatic ? weather.daylight : daylight.value, precipitation: precipitation.value }));
+    weather = parseWeather(JSON.stringify({ daylight: clock.automatic ? weather.daylight : daylight.value, precipitation: precipitation.value,climate:climate.value,season:season.value }));
     if (previousMode !== weather.precipitation) selectPrecipitation(conditions, weather.precipitation);
     car.setWeather(weather, conditions); refreshClock(true); showWeather();
     saveWeather();
@@ -456,7 +640,7 @@ async function boot(): Promise<void> {
     if (!graphicsLost) { scene.render(car, true); drawGlass(); }
   };
   showWeather();
-  daylight.addEventListener('change', changeWeather); precipitation.addEventListener('change', changeWeather);
+  daylight.addEventListener('change', changeWeather); precipitation.addEventListener('change', changeWeather);climate.addEventListener('change',changeWeather);season.addEventListener('change',changeWeather);
   clockTime.addEventListener('change', changeWeather); clockRate.addEventListener('change', changeWeather);
   sensitivity.addEventListener('change', () => { settings.sensitivity = sensitivity.value as Sensitivity; input.sensitivity = settings.sensitivity; saveSettings(); });
   quality.addEventListener('change', () => { settings.quality = quality.value as Quality; scene.setQuality(settings.quality); if (!graphicsLost) scene.render(car); updatePerformance(); saveSettings(); });
@@ -524,6 +708,7 @@ async function boot(): Promise<void> {
     updatePump(); updateWorkshop();
   };
   const pause = (reason = 'Your car is waiting. Resume whenever you are ready.') => {
+    saveButton.hidden=!started;continueButton.hidden=started||!readSaved();
     if (!started) return;
     if(walking){paused=true;walkingInput.enabled=false;walkingInput.clear();walkUI.inert=true;walkPaused.hidden=false;audio.pause();last=undefined;accumulator=0;saveClock();saveWeather();return;}
     if (paused) { stopService(); updateAssistance(); return; }
@@ -539,20 +724,93 @@ async function boot(): Promise<void> {
     updateAssistance();
     if (!document.hidden && document.hasFocus()) (car.workshopAccess.status === 'ready' ? workshopStart : car.pumpAccess.status === 'ready' ? pumpStart : assistance.hidden ? (repair.hidden ? start : repair) : assistance).focus({ preventScroll: true });
   };
+  const restoreGame=()=>{
+    if(started||graphicsLost||document.hidden)return;
+    const v=readSaved();if(!v)return;
+    car.dispose();const c=v.car;car=new Car(c.fuel,c.kind,c,c.doubleDecker,c.articulated);car.relocate(c.x,c.progress,c.y,c.yaw);car.restoreCondition(c.health,c.temperature,c.distance);
+    // A reloaded vehicle is stationary. Never resume in a powered gear.
+    car.selectGear('P',0);
+    // Older saves did not record ignition. A saved door means the player got
+    // out with the ignition off, as required by the normal exit interlock.
+    if(!(c.engineRunning??!v.parkedDoor)&&car.telemetry.operation.running)car.toggleIgnition(1);
+    if(c.parkingBrake===true)car.toggleParkingBrake(1);
+    car.setPumpOccupancy(bay=>traffic.stations.occupied(bay)||traffic.oppositeStations.occupied(bay));car.setWeather(weather,conditions);
+    traffic.restoreTime(v.time);journeyDestination=v.destination;airportPass=v.airport;receipt=v.receipt??'';tripCount=v.tripCount;vehicleChoice=v.vehicleChoice??'car';
+    if(c.kind==='bus'){
+      const choice=vehicleChoice;
+      bus=choice==='bus'?new BusService(v.busProgress?.region):new CityBusService(v.busProgress?.region??travelRegion(c.progress),choice.endsWith('302')||choice.endsWith('402')?-1:1,choice.startsWith('suburban-')?choice.slice(-3):undefined,'city-player',0,c.articulated?115:c.doubleDecker?100:75,choice.startsWith('suburban-'));
+      if(v.busProgress)bus.resumeProgress(v.busProgress);
+      scene.busService=bus;cockpit.classList.add('bus-mode');busDoors.hidden=false;element('bus-summary').hidden=false;element('bus-info').hidden=false;updateBus();
+    }
+    if(v.taxi){const choices=taxiDestinations(v.taxi.pickup),index=choices.findIndex(o=>o.name===v.taxi!.target);
+      taxiRequest=requestTaxi(v.taxi.pickup,index,v.taxi.requested);if(taxiRequest?.request)taxiRequest.request.depart=v.taxi.depart;scene.requestedTaxi=taxiRequest;}
+    if(v.ferry){carFerry=travelRoutesNear(c.progress).find(r=>r.id===v.ferry!.id&&r.kind==='ferry');ferryFrom=v.ferry.from;ferryAlong=v.ferry.along??4;
+      if(carFerry){if(v.ferry.phase!==undefined)carFerry.phase=v.ferry.phase;deckState={...(v.ferry.deck??{...initialDeckState(),along:ferryAlong}),speed:0};ferryTransfer=v.ferry.transfer;}}
+    if(v.mode!=='car'&&v.walk){
+      freeWalking=true;walking=v.walk;carDoor=v.parkedDoor;
+      if(v.mode==='network'){const r=taxiRequest?.id===v.routeId?taxiRequest:travelRoutesNear(v.walk.progress).find(r=>r.id===v.routeId);
+        if(r){if(v.routePhase!==undefined)r.phase=v.routePhase;networkRide=createTravelRide(r);if(v.cab)networkRide.cabin={along:v.cab.along,across:v.cab.side,seated:v.cab.seated};scene.travelRide=r;walking=travelRideView(networkRide,traffic.time,v.walk);}
+      }
+      if(v.mode==='rail'&&v.networkDriver){const r=travelRoutesNear(v.walk.progress).find(r=>r.id===v.networkDriver!.id);
+        if(r){const d=new TravelDriver(r);if(d.restore(v.networkDriver)){networkDriver=d;scene.travelDriver=d;walking=d.camera(v.walk);walkUI.classList.add('rail-driving');}}}
+      if(v.mode==='rail'&&v.railOperator){const saved=v.railOperator;const region=travelRegion(v.walk.progress);const lines=[];
+        for(const id of [region-1,region,region+1]){for(let track=1;track<=6;track++)lines.push(mainRailLine(id,track));
+          for(const side of [-1,1] as const)for(const kind of ['tram','metro'] as const)lines.push(urbanRailLine(city(id,side),kind));}
+        const line=lines.find(l=>l.id===saved.id);if(line){const d=new RailOperator(line);if(d.restore(saved)){railOperator=d;scene.railOperator=d;walking=d.camera(v.walk);walkUI.classList.add('rail-driving');}}}
+      if(v.train){trainRide=v.train;walking=trainRidePose(trainRide,traffic.time,v.walk);railWalk=stationWalkWorld(cityStation(city(trainRide.cityId,trainRide.platformSide===1?1:-1)));}
+      if(v.urban){for(const id of [travelRegion(v.walk.progress)-1,travelRegion(v.walk.progress),travelRegion(v.walk.progress)+1])for(const side of [-1,1] as const)for(const kind of ['tram','metro'] as const){const line=urbanRailLine(city(id,side),kind);if(line.id===v.urban.id){urbanRide={line,cabin:v.urban.cabin};walking=walkInsideUrban(urbanRide,traffic.time,v.walk,0,0,0);}}}
+      if(!networkRide&&!trainRide&&!urbanRide&&!networkDriver&&!railOperator){
+        const hit=freeWorld.at(v.walk,[],.35);if(hit)walking=hit;else{const nearest=closestTravelStops(v.walk,1)[0]?.stop.access;const safe=nearest&&freeWorld.at({...v.walk,...nearest},[],.4);const station=cityStation(city(travelRegion(v.walk.progress),v.walk.x<0?-1:1));walking=safe??{x:station.right-5,progress:station.hallTo+9,y:0,yaw:0,pitch:0};}
+      }
+      railWalk=railWalk??freeWorld.station(walking);scene.walking=walking;cockpit.hidden=true;cockpit.inert=true;mirrorGroup.hidden=true;walkUI.hidden=false;walkUI.inert=false;walkingInput.enabled=true;input.enabled=false;
+    }else{cockpit.inert=false;input.clear();input.enabled=true;}
+    started=true;paused=false;overlay.hidden=true;element('vehicle-choice').hidden=true;continueButton.hidden=true;
+    audio.start(!walking);last=undefined;accumulator=0;updateGps();updateFerry();if(walking){updateWalkUI();updateJourneyActions();}else updateHUD(car.telemetry);scene.render(car,true);
+  };
+  continueButton.addEventListener('click',restoreGame);
   const resume = () => {
-    if(walking){if(graphicsLost||document.hidden)return;if(railWalk)audio.start(false);paused=false;walkPaused.hidden=true;walkUI.inert=false;walkingInput.clear();walkingInput.enabled=true;last=undefined;accumulator=0;return;}
+    if(walking){if(graphicsLost||document.hidden)return;if(freeWalking||railWalk||railOperator)audio.start(false);paused=false;walkPaused.hidden=true;walkUI.inert=false;walkingInput.clear();walkingInput.enabled=true;last=undefined;accumulator=0;return;}
     if (graphicsLost || document.hidden || stranded() || servicing()) return;
     pump.reset(); workshop.reset(); pumpPanel.hidden = workshopPanel.hidden = true;
     if(!started){
-      const choice=element<HTMLSelectElement>('vehicle-kind').value;
-      if(choice!=='car'){
-        car.dispose();bus=choice==='bus'?new BusService():new CityBusService(0,choice.endsWith('301')?1:-1,undefined,'city-player',0,choice.startsWith('articulated-')?115:choice.startsWith('double-')?100:75);
+      const choice=element<HTMLSelectElement>('vehicle-kind').value;vehicleChoice=choice;
+      if(choice.startsWith('walk-')){
+        const id=choice==='walk-north'?1:choice==='walk-south'?-1:0,s=cityStation(city(id,choice.endsWith('west')?-1:1));
+        let startPose:StationWalkPose={x:s.right-5,progress:s.hallTo+9,y:0,yaw:Math.PI,pitch:0};
+        const special=choice==='walk-airport'?travelRoutes(0).find(r=>r.kind==='airplane')?.stops[0]:choice==='walk-harbour'?travelRoutes(0).find(r=>r.kind==='ferry')?.stops[0]:choice==='walk-regional'?regionalStop(0):undefined;
+        if(special)startPose={...startPose,...special.access,yaw:0};
+        if(choice==='walk-airport-terminal'){const a=airportFacilities(0)[0];startPose={...startPose,x:a.x,progress:a.progress-3,yaw:0};}
+        freeWalking=true;walking=freeWorld.at(startPose)??startPose;railWalk=freeWorld.station(walking);scene.walking=walking;
+        started=true;paused=false;overlay.hidden=true;cockpit.hidden=true;cockpit.inert=true;mirrorGroup.hidden=true;walkUI.hidden=false;walkUI.inert=false;walkingInput.enabled=true;input.enabled=false;
+        audio.start(false);last=undefined;accumulator=0;updateWalkUI();scene.render(car,true);return;
+      }
+      if(choice.startsWith('drive-')){
+        const route=travelRoutes(0).find(r=>r.kind===choice.slice(6)&&r.id.endsWith(':1'));
+        if(!route)return;
+        networkDriver=new TravelDriver(route);scene.travelDriver=networkDriver;walking=networkDriver.camera({yaw:networkDriver.pose.yaw,pitch:0});scene.walking=walking;
+        freeWalking=true;started=true;paused=false;overlay.hidden=true;cockpit.hidden=true;cockpit.inert=true;mirrorGroup.hidden=true;walkUI.hidden=false;walkUI.inert=false;walkingInput.enabled=true;input.enabled=false;walkUI.classList.add('rail-driving');
+        audio.start(false);last=undefined;accumulator=0;updateWalkUI();scene.render(car,true);return;
+      }
+      if(choice.startsWith('rail-')||choice.startsWith('tram-')||choice.startsWith('metro-')){
+        const line=choice.startsWith('rail-')?mainRailLine(0,Number(choice.slice(5))):urbanRailLine(city(0,choice.endsWith('east')?1:-1),choice.startsWith('tram-')?'tram':'metro');
+        railOperator=new RailOperator(line);scene.railOperator=railOperator;
+        car.dispose();car=new Car(90,'car',{x:line.stops[0].x,progress:line.progress,yaw:0});
+        walking=railOperator.camera();scene.walking=walking;
+        started=true;paused=false;overlay.hidden=true;cockpit.hidden=true;cockpit.inert=true;mirrorGroup.hidden=true;
+        walkUI.hidden=false;walkUI.inert=false;walkingInput.enabled=true;input.enabled=false;walkUI.classList.add('rail-driving');
+        audio.start(false);last=undefined;accumulator=0;updateWalkUI();scene.render(car,true);return;
+      }
+      if(choice==='car-harbour'){
+        const r=travelRoutes(0).find(r=>r.kind==='ferry')!,bay=ferryLoadingPoint(r,0);car.dispose();car=new Car(90,'car',{...bay,yaw:Math.PI/2});
+        car.setPumpOccupancy(b=>traffic.stations.occupied(b)||traffic.oppositeStations.occupied(b));car.setWeather(weather,conditions);
+      }else if(choice!=='car'){
+        car.dispose();bus=choice==='bus'?new BusService():new CityBusService(0,choice.endsWith('301')||choice.endsWith('401')?1:-1,choice.startsWith('suburban-')?choice.slice(-3):undefined,'city-player',0,choice.startsWith('articulated-')?115:choice.startsWith('double-')?100:75,choice.startsWith('suburban-'));
         car=new Car(90,'bus',bus instanceof CityBusService?bus.next:undefined,choice.startsWith('double-'),choice.startsWith('articulated-'));scene.busService=bus;
         car.setPumpOccupancy(bay=>traffic.stations.occupied(bay)||traffic.oppositeStations.occupied(bay));car.setWeather(weather,conditions);
         cockpit.classList.add('bus-mode');busDoors.hidden=false;element('bus-summary').hidden=false;element('bus-info').hidden=false;
         updateHUD(car.telemetry);updateBus();scene.render(car,true);
       }
-      element('vehicle-choice').hidden=true;
+      element('vehicle-choice').hidden=true;continueButton.hidden=true;
     }
     started = true; paused = false; cockpit.inert = false; audio.start(); input.clear(); input.tilt.calibrate(); tiltMessage = ''; input.enabled = true; element('reset').hidden = true; overlay.hidden = true;
     start.blur(); last = undefined; accumulator = 0; hudTime = 0; scene.performance.reset(); updateTiltUI(); updatePerformance();
@@ -605,28 +863,53 @@ async function boot(): Promise<void> {
   const bindControl = (button: HTMLButtonElement, activate: () => void) =>
     bindCockpitControl(button, activate, () => paused || graphicsLost, () => operationEpoch);
   const exitButton=element<HTMLButtonElement>('exit-car');
-  const canLeave=()=>{const p=parkedCar(),op=car.telemetry.operation,v=car.body.linvel();const q=car.body.rotation();const g=cityStationGarageAt(p.progress,p.x,car.body.translation().y);return !bus&&(g&&!g.ramp?Math.hypot(v.x,v.y,v.z)<.5/3.6&&1-2*(q.x*q.x+q.z*q.z)>.85&&(op.selector==='P'||op.parkingBrake)&&!op.running:canExitCar(p,Math.hypot(v.x,v.z),1-2*(q.x*q.x+q.z*q.z),op));};
-  const updateExitButton=()=>{const p=parkedCar();exitButton.hidden=!!bus||(!isForecourt(p.progress,roadOffset(p.x,p.progress))&&!cityStationGarageAt(p.progress,p.x,car.body.translation().y));exitButton.disabled=!canLeave();exitButton.title=canLeave()?'Leave car':'Stop, select P or parking brake, and switch off engine';};
+  const canLeave=()=>{const op=car.telemetry.operation,v=car.body.linvel(),q=car.body.rotation();return !carFerry&&Math.hypot(v.x,v.y,v.z)<.5/3.6&&1-2*(q.x*q.x+q.z*q.z)>.85&&(op.selector==='P'||op.parkingBrake)&&!op.running&&!bus?.held;};
+  const updateExitButton=()=>{exitButton.hidden=false;exitButton.disabled=!canLeave();exitButton.title=canLeave()?'Leave vehicle':'Stop, select P or parking brake, and switch off engine';};
   const leaveCar=()=>{if(paused||graphicsLost||walking||!canLeave())return;
-    const p=parkedCar(),g=cityStationGarageAt(p.progress,p.x,car.body.translation().y);
-    if(g&&!g.ramp){const world=stationWalkWorld(g.station),door=stationExitPoint(world,stationCar(),g.floor);
-      if(!door){operationNotice='No space to leave car · Reposition';operationNoticeUntil=performance.now()+3000;updateHUD(car.telemetry);return;}
-      railWalk=world;carDoor=door;walking=door;walkStation=undefined;
-    }else{
-      const id=stationAt(p.progress,roadOffset(p.x,p.progress));if(id===undefined)return;
-      const fixed=walkObstacles(serviceArea(id).boxes),door=exitPoint(id,p,walkingObstacles(fixed));
-      if(!door){operationNotice='No space to leave car · Reposition';operationNoticeUntil=performance.now()+3000;updateHUD(car.telemetry);return;}
-      walkStation=id;fixedWalkObstacles=fixed;carDoor=door;walking={...door,yaw:p.yaw,pitch:0};
-    }
+    const p=parkedCar(),y=car.body.translation().y,stationGarage=cityStationGarageAt(p.progress,p.x,y),villageGarage=garageAt(p.progress,p.x,y);
+    const floor=stationGarage?.floor??villageGarage?.floor??Math.max(0,y-car.profile.spawnY);
+    const door=freeWorld.exit(stationCar(),floor);
+    if(!door){operationNotice='No space to leave vehicle · Reposition';operationNoticeUntil=performance.now()+3000;updateHUD(car.telemetry);return;}
+    freeWalking=true;carDoor=door;walking=door;railWalk=freeWorld.station(door);walkStation=undefined;element<HTMLButtonElement>('enter-car').hidden=false;
     scene.walking=walking;
     cancelCruise();operationEpoch++;input.enabled=false;input.clear();input.tilt.invalidate();audio.pause();if(railWalk){audio.start(false);lastStationCue='';}setMore(false);cockpit.hidden=true;cockpit.inert=true;mirrorGroup.hidden=true;
     walkUI.hidden=false;walkUI.inert=false;walkingInput.clear();walkingInput.enabled=true;updateWalkUI();scene.render(car,true);drawGlass();
   };
   const enterCar=()=>{if(paused||!nearCar())return;
-    audio.rollingTrain(false);audio.pause();walking=undefined;walkStation=undefined;railWalk=undefined;trainRide=undefined;carDoor=undefined;scene.walking=undefined;walkingInput.enabled=false;walkingInput.clear();walkUI.hidden=true;cockpit.hidden=false;cockpit.inert=false;mirrorGroup.hidden=false;input.clear();input.enabled=true;audio.start();last=undefined;accumulator=0;scene.resize();scene.render(car,true);drawGlass();updateHUD(car.telemetry);updateRoute();updateExitButton();
+    audio.rollingTrain(false);audio.pause();walking=undefined;freeWalking=false;walkStation=undefined;railWalk=undefined;trainRide=undefined;urbanRide=undefined;networkRide=undefined;scene.travelRide=undefined;busRide=undefined;carDoor=undefined;scene.walking=undefined;walkingInput.enabled=false;walkingInput.clear();walkUI.hidden=true;cockpit.hidden=false;cockpit.inert=false;mirrorGroup.hidden=false;input.clear();input.enabled=true;audio.start();last=undefined;accumulator=0;scene.resize();scene.render(car,true);drawGlass();updateHUD(car.telemetry);updateRoute();updateExitButton();
   };
+  urbanLift.addEventListener('click',()=>{if(!railWalk||!walking||networkRide||trainRide||busRide||urbanRide||paused)return;const next=useUrbanLift(railWalk,walking as StationWalkPose);if(next){walking=next;scene.walking=walking;updateWalkUI();}});
+  urbanAction.addEventListener('click',()=>{
+    if(!railWalk||!walking||trainRide||busRide||paused)return;
+    if(urbanRide){const exit=urbanExitPose(railWalk,urbanRide,traffic.time,walking as StationWalkPose);if(!exit)return;walking=exit;urbanRide=undefined;}
+    else {const board=urbanBoarding(railWalk,walking as StationWalkPose,traffic.time);if(!board)return;urbanRide=board;walking=urbanRidePose(board,traffic.time,{yaw:0,pitch:0});}
+    scene.walking=walking;updateWalkUI();
+  });
+  element('rail-platform').addEventListener('click',()=>{if(!paused&&networkDriver)networkDriver.selectPlatform(networkDriver.platform===1?2:1);updateWalkUI();});
+  element('rail-doors').addEventListener('click',()=>{if(paused)return;if(networkDriver)networkDriver.toggleDoors();else if(railOperator)railOperator.toggleDoors();updateWalkUI();});
+  leaveDriver.addEventListener('click',()=>{if(!walking||paused||!networkDriver)return;const exit=networkDriver.exit(walking as StationWalkPose),hit=exit&&freeWorld.at(exit);if(!hit)return;networkDriver.handoff(traffic.time);networkDriver=undefined;scene.travelDriver=undefined;walking=hit;railWalk=freeWorld.station(hit);walkUI.classList.remove('rail-driving');scene.walking=walking;updateWalkUI();});
+  networkLiftButton.addEventListener('click',()=>{if(!walking||paused||networkRide||trainRide||busRide||urbanRide)return;const district=cityAt(walking.progress,walking.x),lift=(district&&hotelLift(cityBoxes(district),walking as StationWalkPose))??networkLift(walking as StationWalkPose);if(!lift)return;const p=freeWorld.at({...walking,...lift.destination},[],.08);if(p){walking=p;railWalk=freeWorld.station(p);scene.walking=p;updateWalkUI();}});
+  networkAction.addEventListener('click',()=>{if(!walking||paused||trainRide||busRide||urbanRide)return;
+    if(networkRide){const exit=travelExit(networkRide,traffic.time,walking as StationWalkPose),hit=exit&&freeWorld.at(exit);if(!hit)return;walking=hit;if(networkRide.route.request){taxiRequest=undefined;scene.requestedTaxi=undefined;}tripCount++;networkRide=undefined;scene.travelRide=undefined;railWalk=freeWorld.station(hit);}
+    else{const b=travelBoarding(walking as StationWalkPose,traffic.time);if(!b)return;if(b.route.kind==='airplane'&&airportPass?.region===travelRegion(walking.progress)&&!airportPassReady(airportPass,travelRegion(walking.progress)))return;if(b.route.kind==='airplane')airportPass=undefined;networkRide=createTravelRide(b.route);scene.travelRide=b.route;walking=travelRideView(networkRide,traffic.time,{...walking,y:0,yaw:travelPose(b.route,traffic.time).yaw});}
+    freeWalking=true;scene.walking=walking;updateWalkUI();
+  });
+  seatAction.addEventListener('click',()=>{if(!walking||paused)return;
+    if(trainRide){toggleTrainSeat(trainRide);walking=trainRidePose(trainRide,traffic.time,walking);}
+    else if(networkRide)networkRide.cabin.seated=!networkRide.cabin.seated;
+    else if(urbanRide){urbanRide.cabin??=newCabin();urbanRide.cabin.seated=!urbanRide.cabin.seated;}
+    else if(busRide)busCabin.seated=!busCabin.seated;
+    scene.walking=walking;updateWalkUI();
+  });
+  busRideAction.addEventListener('click',()=>{
+    if(!walking||paused||trainRide||urbanRide)return;
+    const run=ridingBus();
+    if(run){const exit=busAlighting(run,walking as StationWalkPose),hit=exit&&freeWorld.at(exit);if(!hit)return;walking=hit;busRide=undefined;railWalk=freeWorld.station(hit);}
+    else {const board=openBusNear(walking as StationWalkPose,allBusRuns());if(!board)return;busRide=board.vehicle.id;busCabin=newCabin();walking=walkInsideBus(board,busCabin,{...walking,y:0,yaw:anyBusPose(board).yaw},0,0,0);}
+    scene.walking=walking;updateWalkUI();
+  });
   trainAction.addEventListener('click',()=>{
-    if(!railWalk||!walking||paused||graphicsLost)return;
+    if(!railWalk||!walking||paused||graphicsLost||networkRide||busRide||urbanRide)return;
     if(trainRide){
       const station=trainRideStation(trainRide,traffic.time);
       if(!station)return;
@@ -640,7 +923,7 @@ async function boot(): Promise<void> {
     }
     walkingInput.clear();scene.walking=walking;updateWalkUI();scene.render(car,true);
   });
-  element('station-lift-go').addEventListener('click',()=>{if(!railWalk||!walking||paused||trainRide)return;const next=useStationLift(railWalk,walking as StationWalkPose,Number(element<HTMLSelectElement>('station-lift-level').value),[stationCar()]);if(next){walking=next;scene.walking=next;updateWalkUI();}});
+  element('station-lift-go').addEventListener('click',()=>{if(!railWalk||!walking||paused||networkRide||trainRide||busRide||urbanRide)return;const next=useStationLift(railWalk,walking as StationWalkPose,Number(element<HTMLSelectElement>('station-lift-level').value),[stationCar()]);if(next){walking=next;scene.walking=next;updateWalkUI();}});
   exitButton.addEventListener('click',leaveCar);element('enter-car').addEventListener('click',enterCar);
   element('walk-pause').addEventListener('click',()=>pause());element('walk-resume').addEventListener('click',resume);
   const operateDoors=()=>{if(!bus||paused||graphicsLost)return;const wasOpen=bus.doors;const message=bus.toggle(busPose());if(wasOpen!==bus.doors)audio.busDoors();car.doorsHeld=bus.held;cancelCruise();operationNotice=message;operationNoticeUntil=performance.now()+2500;updateBus();};
@@ -746,7 +1029,8 @@ async function boot(): Promise<void> {
         const progress = car.progress, recovery = car.recoveryCount;
         const beforeDrive = drivingSample();
         if (weather.precipitation === 'auto') { advanceWeather(conditions, STEP); car.setWeather(weather, conditions); }
-        const weatherRisk = Math.max(conditions.intensity, conditions.wetness);
+        const weatherRisk = Math.max(conditions.intensity, conditions.wetness,weather.climate==='snow'||weather.climate==='storm'?1:weather.climate==='fog'?.65:weather.season==='winter'?.32:0);
+        traffic.city.minute=clock.automatic?clock.minute:weather.daylight==='night'?0:480;
         // A vehicle on the elevated deck is not a leader on the motorway below.
         const pose=car.body.translation();
         const underground=!!garageAt(progress,pose.x,pose.y)||!!cityStationGarageAt(progress,pose.x,pose.y)||!!(pose.y<0&&garageExitAt(progress,pose.x,pose.y));
@@ -756,10 +1040,43 @@ async function boot(): Promise<void> {
         const q=car.body.rotation(), heading=1-2*(q.x*q.x+q.y*q.y);
         const viewDirection=heading>.6?1:heading<-.6?-1:traffic.viewDirection;
         if(viewDirection!==traffic.viewDirection)equipment.rebase(offset()*viewDirection);
-        traffic.step({ progress, offset: elevated||underground?1000:offset(), speed: walking||elevated||underground?0:-car.body.linvel().z, garagePlayer:{x:pose.x,progress,y:pose.y}, signal: equipment.state.signal,halfLength:bus?(car.profile.articulated?12:car.profile.halfLength):undefined,halfWidth:bus?car.profile.halfWidth:undefined,walker:walking,viewDirection }, weatherRisk, conditions);
-        if(walking && (walkStation!==undefined||railWalk)){
+        const observer=walking&&(freeWalking||railWalk||railOperator)?walking:undefined,observedProgress=observer?.progress??progress;
+        traffic.transit.passengerId=busRide;traffic.cityTransit.passengerId=busRide;
+        traffic.step({ progress:observedProgress, offset:observer?roadOffset(observer.x,observedProgress):elevated||underground?1000:offset(), speed: walking||elevated||underground?0:-car.body.linvel().z, garagePlayer:observer?{x:observer.x,progress:observedProgress,y:(observer.y??0)+.7}:{x:pose.x,progress,y:pose.y}, signal: equipment.state.signal,halfLength:bus?(car.profile.articulated?12:car.profile.halfLength):undefined,halfWidth:bus?car.profile.halfWidth:undefined,walker:walking,viewDirection }, weatherRisk, conditions);
+        if(walking && (walkStation!==undefined||freeWalking||railWalk||railOperator)){
           const control=walkingInput.read(STEP);walking={...walking,yaw:walking.yaw+control.yaw,pitch:Math.max(-1.1,Math.min(1.1,walking.pitch+control.pitch))};
-          walking=trainRide?trainRidePose(trainRide,traffic.time,walking):railWalk?moveStationWalk(railWalk,walking as StationWalkPose,control.forward,control.side,STEP,[stationCar()]):moveWalk(walkStation!,walking,control.forward,control.side,STEP,walkingObstacles(fixedWalkObstacles));scene.walking=walking;
+          if(networkDriver){
+            const before=networkDriver.pose.yaw;networkDriver.step(STEP,Math.max(0,control.forward),Math.max(0,-control.forward));const current=networkDriver.pose.yaw;
+            walking=networkDriver.camera({yaw:Math.abs(current-before)>1?current:walking.yaw,pitch:walking.pitch});scene.walking=walking;
+            if(clock.automatic)advanceClock(clock,STEP);if(clock.automatic||weather.precipitation==='auto')clockVisualElapsed+=STEP;accumulator-=STEP;continue;
+          }
+          if(railOperator){
+            const direction=railOperator.direction;
+            railOperator.step(STEP,Math.max(0,control.forward),Math.max(0,-control.forward));
+            walking=railOperator.camera({yaw:railOperator.direction!==direction?railOperator.pose.yaw:walking.yaw,pitch:walking.pitch});scene.walking=walking;
+            if(clock.automatic)advanceClock(clock,STEP);if(clock.automatic||weather.precipitation==='auto')clockVisualElapsed+=STEP;accumulator-=STEP;continue;
+          }
+          const run=ridingBus();walking=networkRide?travelRideView(networkRide,traffic.time,walking as StationWalkPose,control.forward,control.side,STEP):urbanRide?walkInsideUrban(urbanRide,traffic.time,walking as StationWalkPose,control.forward,control.side,STEP):run?walkInsideBus(run,busCabin,walking as StationWalkPose,control.forward,control.side,STEP):trainRide?walkInsideTrain(trainRide,traffic.time,walking as StationWalkPose,control.forward,control.side,STEP):freeWalking?freeWorld.move(walking as StationWalkPose,control.forward,control.side,STEP,[...(carDoor?[stationCar()]:[]),...movingWalkObstacles(walking as StationWalkPose)]):railWalk?moveStationWalk(railWalk,walking as StationWalkPose,control.forward,control.side,STEP,[stationCar()]):moveWalk(walkStation!,walking,control.forward,control.side,STEP,walkingObstacles(fixedWalkObstacles));if(freeWalking&&!networkRide&&!trainRide&&!busRide&&!urbanRide)railWalk=freeWorld.station(walking);scene.walking=walking;
+          if(clock.automatic)advanceClock(clock,STEP);if(clock.automatic||weather.precipitation==='auto')clockVisualElapsed+=STEP;accumulator-=STEP;continue;
+        }
+        if(carFerry){
+          if(ferryTransfer){
+            carFerry.phase-=STEP; // Hold the berth and extended ramp until transfer is clear.
+            const a=ferryTransfer.from,b=ferryTransfer.to,dist=Math.hypot(b.x-a.x,b.progress-a.progress,b.y-a.y);
+            const control=input.read(),op=car.telemetry.operation,old=ferryTransfer.fraction;
+            const f=ferryTransfer.fraction=rampStep(old,dist,{...control,gear:op.selector,running:op.running,parkingBrake:op.parkingBrake},STEP);
+            const yaw=Math.atan2(a.x-b.x,b.progress-a.progress);
+            car.relocate(a.x+(b.x-a.x)*f,a.progress+(b.progress-a.progress)*f,a.y+(b.y-a.y)*f+car.profile.spawnY,f<.95?yaw:b.yaw,false);
+            car.telemetry.speed=(f-old)*dist/STEP*3.6;
+            if(f>=1){const unload=ferryTransfer.unload;ferryTransfer=undefined;car.selectGear('P',0);
+              if(unload){car.relocate(b.x,b.progress,b.y+car.profile.spawnY,b.yaw);carFerry=undefined;tripCount++;}
+            }
+          }else{
+            const pose=travelPose(carFerry,traffic.time),control=input.read(),op=car.telemetry.operation;
+            deckState=driveDeck(deckState,{...control,gear:op.selector,running:op.running,parkingBrake:op.parkingBrake},pose.stop!==undefined&&pose.doors>.95,STEP);
+            ferryAlong=deckState.along;const a=deckWorldPose(pose,deckState);car.relocate(a.x,a.progress,a.y+car.profile.spawnY,a.yaw,false);
+            car.telemetry.speed=Math.abs(deckState.speed)*3.6;
+          }
           if(clock.automatic)advanceClock(clock,STEP);if(clock.automatic||weather.precipitation==='auto')clockVisualElapsed+=STEP;accumulator-=STEP;continue;
         }
         const vehicles = traffic.allVehicles();
@@ -772,7 +1089,7 @@ async function boot(): Promise<void> {
         if(bus){car.doorsHeld=bus.held;bus.step(STEP,busPose());car.doorsHeld=bus.held;}
         car.step(controls, vehicles);
         if(bus&&car.recoveryCount!==recovery){bus.resetAfterRecovery();car.doorsHeld=false;}
-        if(car.recoveryCount===recovery)offences.record(detectOffences(beforeDrive,drivingSample()));
+        if(car.recoveryCount===recovery)offences.record(detectOffences(beforeDrive,drivingSample(),traffic.city.signals));
         if (clock.automatic) advanceClock(clock, STEP);
         if (clock.automatic || weather.precipitation === 'auto') clockVisualElapsed += STEP;
         if (car.collisionTime > 0 || car.recoveryCount !== recovery || !car.telemetry.operation.running || car.telemetry.condition.hot) cancelCruise();
@@ -784,9 +1101,12 @@ async function boot(): Promise<void> {
         if (stranded()) { pause(); break; }
       }
       if ((clock.automatic || weather.precipitation === 'auto') && (clockVisualElapsed >= .1 || paused)) refreshClock();
-      scene.busMinute=clock.automatic?clock.minute:720+traffic.time/60;
-      updateEquipment(); updateCruise(); scene.adapt(frameDt); updateWheel(car.telemetry); scene.render(car, recovered, frameDt);
+      scene.busMinute=clock.automatic?clock.minute:weather.daylight==='night'?0:720+traffic.time/60;
+      updateEquipment(); updateCruise(); scene.ridingInterior=!!(networkRide||trainRide||busRide||urbanRide||railOperator||networkDriver);scene.adapt(frameDt); updateWheel(car.telemetry); scene.render(car, recovered, frameDt);
       const rainIntensity = localRain();
+      if(!paused&&weather.climate==='storm'&&traffic.time%29>2.2&&traffic.time%29<2.8&&Math.floor(traffic.time/29)!==lastThunderCycle){
+        lastThunderCycle=Math.floor(traffic.time/29);audio.thunder();
+      }
       if (!walking && audio.needsUpdate) {
         const p = car.body.translation(), v = car.body.linvel(), q = car.body.rotation();
         // Rotate the chassis-local +X axis into world space for stereo placement.
@@ -798,6 +1118,14 @@ async function boot(): Promise<void> {
             speed: vehicle.speed, truck: vehicle.kind === 'truck' || vehicle.kind === 'tractor' || vehicle.kind === 'bus', acceleration: vehicle.acceleration };
         });
         audio.update({ ...car.telemetry, throttle: car.telemetry.operation.running ? throttle : 0 }, { x: p.x, z: p.z, vx: v.x, vz: v.z, rightX: rightX / length, rightZ: rightZ / length }, sources, rainIntensity > 0, rainIntensity, p.y<0&&(garageAt(car.progress,p.x,p.y)||garageExitAt(car.progress,p.x,p.y)?.covered)?0:conditions.wetness*tunnelWetnessFactor(car.progress,offset(),p.y),!!bus);
+        lastWalkAudio=undefined;
+      } else if(walking&&audio.needsUpdate){
+        const p=walking,run=ridingBus(),network=networkRide&&travelPose(networkRide.route,traffic.time);
+        const kind=networkRide?.route.kind,mode=kind==='airplane'?'air':kind==='ferry'?'water':kind==='taxi'||kind==='coach'||run?'road':railOperator||trainRide||urbanRide||networkDriver||network?'rail':'walk';
+        const speed=network?.speed??networkDriver?.speed??railOperator?.speed??run?.vehicle.speed??(trainRide?rideTrain(trainRide,traffic.time).stoppedAt===undefined?9:0:urbanRide?urbanRailPose(urbanRide.line,traffic.time).stoppedAt===undefined?9:0:0);
+        const sources=traffic.sampleScene(p.progress).filter(v=>Math.abs((v.groundY??0)-(p.y??0))<3&&Math.abs(v.progress-p.progress)<110).map(v=>{const a=trafficPose(v,0);return {id:v.id,x:a.x,z:-v.progress,vx:-Math.sin(a.yaw)*v.speed,vz:-Math.cos(a.yaw)*v.speed,speed:v.speed,truck:v.kind==='truck'||v.kind==='bus',acceleration:v.acceleration};});
+        const moving=!!lastWalkAudio&&Math.hypot(p.x-lastWalkAudio.x,p.progress-lastWalkAudio.p)>.014;
+        audio.ambient({x:p.x,z:-p.progress,vx:0,vz:0,rightX:Math.cos(p.yaw),rightZ:-Math.sin(p.yaw)},sources,scene.rainSheltered?0:rainIntensity,mode,speed,moving);audio.crowd({x:p.x,progress:p.progress,y:p.y??0,yaw:p.yaw},scene.nearbyPeople,traffic.time);lastWalkAudio={x:p.x,p:p.progress};
       }
       if (!paused && !walking) { glass.step(frameDt, rainIntensity > 0, car.telemetry.speed, rainIntensity); drawGlass(); }
     }
@@ -821,14 +1149,15 @@ async function boot(): Promise<void> {
     }
     hudTime += Math.min(frameDt, .1);
     if (hudTime >= .1) {
-      hudTime = 0; if (!paused) { if(walking){
-        updateWalkUI();
+      hudTime = 0; if (!paused) { updateGps();updateFerry();if(walking){
+        updateWalkUI();updateJourneyActions();
+
         if(railWalk){
           const station=trainRide?trainRideStation(trainRide,traffic.time):railWalk.station;
           const cue=station&&((walking as StationWalkPose).y>6)?stationTrainArrivals(station,traffic.time).find(a=>a.seconds===0&&a.doors>.95):undefined;
           const key=cue&&station?`${station.side}:${cue.track}`:'';
           if(key&&key!==lastStationCue&&cue)audio.announceStation(cue.track,cue.type,cue.destination);
-          audio.rollingTrain(!!trainRide&&!rideTrain(trainRide,traffic.time).stoppedAt);
+
           lastStationCue=key;
         }
       }else {updateHUD(car.telemetry, car.collisionTime > 0); updateRoute();updateExitButton();updateBus();} } updatePerformance(); updateTiltUI();

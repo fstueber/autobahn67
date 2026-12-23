@@ -1,5 +1,209 @@
 # Changelog
 
+## 0.4.97 – Shared adaptive crowd rendering
+- Three quality-dependent instancing tiers, stable visual IDs, bounded batches
+  and crowd history, preserved parked-game saves and previous save formats.
+
+## 0.4.96 – Individual and spatial crowd sound
+- Original spatial footstep, rolling luggage and indistinct voice textures.
+  Optional local German browser voices with profile-specific rate and pitch.
+
+## 0.4.95 – Seasonal wardrobes
+- Coats, scarves and umbrellas respond to cold, rain and shelter. Umbrella
+  grip/tilt and wheeled luggage handle follow the articulated hands.
+
+## 0.4.94 – Local social life
+- Local speaking/listening pairs, idle phone use and bags. Original clothing
+  accessories; visual passenger door/aisle transitions.
+
+## 0.4.93 – Occupied vehicle interiors
+- Stable bus rider seats, seating transition following real bus geometry,
+  articulated and double-deck passenger areas and deterministic rail/air/ferry
+  ambient passengers corresponding to existing vehicle seats.
+
+## 0.4.92 – Expressions and head motion
+- Deterministic blinking, gaze, subtle mouth movement and conversational gestures.
+
+## 0.4.91 – Articulated gait
+- Distance-driven walking, running and sloped/boarding gaits, joint IK,
+  eased turn and seated transitions, hand posing.
+
+## 0.4.90 – Character diversity
+- Deterministic different height, build, age, complexions, eye/hair colors,
+  hairstyles and mixed casual, formal, sports and outerwear profiles.
+
+## 0.4.89 – Detailed heads and materials
+- Sculpted facial shapes, eyelids, eyes, ears, brow, hair and original
+  procedural PBR detail maps, optional glasses and facial hair.
+
+## 0.4.88 – Smooth anatomical bodies
+- Replace the old simple pooled figures with smooth original cross-section
+  geometry and a hierarchical segmented human rig.
+
+## 0.4.87 – Seamless journey persistence
+- Manual rail service snapshots, route phases, ferry deck and ramp state, bus progress and backwards-readable saves. Passenger view follows the heading of the vehicle.
+
+## 0.4.86 – Seasonal weather
+- Fog, snow, winter/autumn appearance, reduced traction, lightning and synthesized thunder.
+
+## 0.4.85 – Drive-on ferry
+- Assisted ramps under accelerator control, bounded steerable deck, berth locking, moving water.
+
+## 0.4.84 – Airport operations
+- Second gate and runway, staged aircraft speeds and attitude, apron service vehicles.
+
+## 0.4.83 – Living station hall
+- Walkable local shop routes, luggage and ticket machine.
+
+## 0.4.82 – Regional station pointwork
+- Selectable platform routes, scoped interlocking, switch blades and departure boards; independent express bypass.
+
+## 0.4.81 – Local pedestrian journeys
+- Continuous neighbourhood paths, destination pauses and carried bags.
+
+## 0.4.80 – Vehicle presentation
+- Rotating alloy wheel faces, body pitch, grille details and digital cockpit instruments.
+
+## 0.4.79 – Demand-aware intersections
+- Outer signal-cycle queue planning and progressive lane merges.
+
+## 0.4.78 – Architectural details
+- Procedural shopfronts, awnings, balconies, parapets and planted rooftop terraces.
+
+## 0.4.77 – Saved journeys
+- Validated versioned local save slot, resume vehicle/walking/scheduled network rides, fuel, condition, distance, map destination, airport pass, receipts and ferry/taxi state. Safe stationary recovery for unsupported transient rides.
+
+## 0.4.76 – Daily city life
+- Local commuters follow time-dependent work, home and leisure schedules; crowd density and pace change with the clock.
+
+## 0.4.75 – Travel map and GPS
+- Pannable/zoomable regional map, city grid, motorway, nearby traffic snapshot and destination selection with relative bearing and distance.
+
+## 0.4.74 – On-demand destination taxi
+- Request a vehicle at a taxi stand, choose a destination, wait for pickup and ride to the selected stop.
+
+## 0.4.73 – Vehicle ferry
+- Marked dock lane, animated loading ramp, assisted embarkation, low-speed deck lane driving while docked, vehicle transport and unloading at the opposite dock.
+
+## 0.4.72 – Airport journey
+- Walkable check-in, baggage drop, security and gate stages; validate a boarding pass. Retain the existing gate quick start.
+
+## 0.4.71 – Main station arcade
+- Eight shops/counters, a food court, signs and virtual purchase receipts.
+
+## 0.4.70 – Regional passing services
+- Independent express track and train, scheduled pass at the regional station, occupancy-driven signals/locked pointwork. No arbitrary shared-track dispatch.
+
+## 0.4.69 – Boulevard traffic
+- Coordinated outer-intersection phase offsets, right-turn lane approaches and shared signal rules.
+
+## 0.4.68 – Original scenery detail
+- Multi-lobed deciduous crowns, more detailed conifers and subtler road-surface grain.
+
+## 0.4.67 – Weather, atmosphere and graphics presets
+
+- Add Ultra alongside Automatic, Low, Medium and High. High/Ultra enable bounded, camera-following directional shadow maps; low reduces crowd detail and automatic resolution remains adaptive. Original procedural cloud motion, wet surface roughness and daylight-dependent environment reflection improve weather and lighting.
+- Reuse the spatial traffic audio mixer in pedestrian and passenger modes. Add footsteps, aircraft/ferry ambience and roof/cabin-aware rain effects.
+
+## 0.4.66 – Walkable buildings and levels
+
+- Hotel ground floor plus two furnished upper storeys, physical stair openings, stair flights and lift transfers. Add accessible city parking deck and ramps. Use active vehicle footprints as walking obstacles.
+
+## 0.4.65 – Regional railway and platform operation
+
+- Add surveyed regional passing loops branching into an intermediate station platform, with the same tapered route used by the manual and timetable drivers, distinct bypass rails, switch motors, route-authority signal lights and live platform information. This is a fixed turnout path, not switchable dispatch or shared-track interlocking.
+
+## 0.4.64 – People and passenger exchange
+
+- Add diverse procedurally modelled and articulated pedestrians with gait, hair, skin variation, luggage and bounded pool size. Add local sidewalk walkers between junctions, and boarding/alighting phases approaching real side doors. Aircraft and ferries display a boarding gangway while their doors are open.
+
+## 0.4.63 – Traffic realism
+
+- Vary urban driver speeds and reaction headways, hold cars before occupied downstream junction exits and use a pedestrian-sized clearance for a walking player. Keep regional buses at the final stop until the player alights, and retain boarded city buses.
+
+## 0.4.62 – Passenger interiors and driving view
+
+- Add camera-local 3D cockpit trim, bus dash and handrails, train luggage racks, window tables, metro grab rails, cabin texture and interior lighting details. The existing compact operational dashboard remains available.
+
+## 0.4.61 – Vehicle modelling
+
+- Rounded car shell and paint, tinted reflective glazing, door handles, front plates and grilles, wheel materials; improved bus/train materials; swept original aircraft wings, cylindrical engines and rounded nose, curved ferry hull and railings.
+
+## 0.4.60 – Building architecture
+
+- Add height-related facade storey counts and distinct glass, stone, brick and residential treatments, windows with reflection gradients and night lighting, roof caps, mechanical roof units and balconies. Preserve building footprints and existing walking spaces.
+
+## 0.4.59 – Road detail
+
+- Add procedural aggregate/normal maps, paver and grass textures, storm-drain grates and city-wide streetlamp geometry while preserving road widths, crosswalks, markings and the established signal phases.
+
+## 0.4.58 – Rendering and light
+
+- Add PBR asphalt and paint, wet/dry roughness response, locally generated environment reflections and optional soft directional shadows. The simulation clock and physics remain independent of graphics quality.
+
+## 0.4.57 – Regional open world
+
+- Name the neighbouring city pairs Nordstadt/Hafenstadt and Südstadt/Waldstadt, and provide further procedurally repeated regional districts. Connect neighbouring regions via RE10/RE11, X50 coach and TW101 regional flights.
+- Add on-foot start points, a nearby-stop guide, regional timetable tests and a shared passenger/driver configuration.
+
+## 0.4.56 – Harbour and ferry
+
+- Add a walkable western harbour terminal, quays, container storage, cranes and the F1 scheduled passenger ferry, with cabin/deck walking and open-door alighting.
+
+## 0.4.55 – Regional airport
+
+- Add airport terminals, gates, stands, runway markings, tower and hangars. TW101 flies between neighbouring regional airports with ascent, cruise and landing; passengers can walk or sit inside its cabin.
+
+## 0.4.54 – Taxi and municipal traffic
+
+- Add scheduled taxi connections from the main station through the city centre to airport or harbour, plus municipal and emergency-coloured traffic vehicles. Taxis are fixed-route shuttles, not on-demand dispatch.
+
+## 0.4.53 – Crossing metro routes
+
+- Add longitudinal U3/U4 underground lines, five stops each, illuminated tunnel shell, platforms, lifts and an underground transfer to the earlier east-west metro. Support passenger and manual train operation.
+
+## 0.4.52 – Regional railway
+
+- Add RE10/RE11 outer rail corridors, regional/intermediate stations, long scheduled passenger trains and supervised manual driving. Parallel routes use distinct terminal track assignments; physical turnouts are not yet simulated.
+
+## 0.4.51 – Street tram
+
+- Add street-level S3/S4 alongside the existing elevated tramways, with five stops per city, rails, overhead lines, shelters and manual operation. The new tram uses its own scheduled curb-running corridor.
+
+## 0.4.50 – Walkable city interiors
+
+- Replace solid mall and hotel ground-floor volumes with open entrances, lobbies, displays, counters, plazas and signs. Upper floors and commercial transactions are not simulated.
+
+## 0.4.49 – Passenger network
+
+- Permit boarding real scheduled regional buses in addition to the city buses, trains and urban rail services. Add bounded local aisle movement and seating for bus and urban rail passengers.
+
+## 0.4.48 – Free first-person walking
+
+- Add a continuous pedestrian world, selectable on-foot starts, safe exit from stopped secured vehicles, shared local collision geometry, city boundaries and garage/bridge floor checks. Retain the existing station walking and lift system.
+
+## 0.4.47 – Metropolis
+
+- Expand each city to a connected 14 × 13 street grid (around 2.3 km²), with high-rises, parks, shopping and hotel buildings. Preserve the existing station, overpass, parking and core bus network.
+- Stream expanded urban geometry, local street traffic, pedestrian crossings and lighting. Add outer bus rings 401/402, each with 24 stops, plus scheduled AI buses and player-driving options. Add extra delivery vehicles, taxi-coloured cars and time-of-day traffic density.
+- Extend the walking area to the entire city, including pedestrian transfers to public transport.
+
+## 0.4.46 – Underground metro
+
+- Add U1 and U2: five stops per city, underground tunnels, platforms, lighting, lift transfers, scheduled trains, boarding and manual rail operation.
+
+## 0.4.45 – Elevated city rail
+
+- Add five-stop T1 and T2 Stadtbahn lines on dedicated elevated tracks, accessible stations, scheduled shuttle vehicles and manual operation.
+
+## 0.4.44 – Train operation
+
+- Choose any of the six mainline trains; operate traction and braking, observe calculated signal authority, stop at platforms, exchange passengers and reverse at terminals. Track assignment is chosen before departure; no physical track switching.
+
+## 0.4.43 – Station connections
+
+- Add station shops, luggage, a taxi/bus transfer area, walk-through train gangways and seat controls, and boarding/alighting at AI bus stops. Shops are browse-only.
+
 ## 0.4.42 – TrafficWorld · Rail transfers
 
 - Rename the game and npm package to TrafficWorld while preserving existing local-storage preferences.

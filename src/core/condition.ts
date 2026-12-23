@@ -34,6 +34,10 @@ export class VehicleCondition {
   private temperature = NORMAL_TEMPERATURE;
   private thermalShutdown = false;
 
+  restore(health:number,temperature:number):void{
+    this.health=bound(health,0,100);this.temperature=bound(temperature,AMBIENT_TEMPERATURE,150);
+    this.thermalShutdown=this.temperature>=CRITICAL_TEMPERATURE;
+  }
   impact(deltaV: number): number {
     const damage = Math.min(this.health, impactDamage(deltaV));
     this.health -= damage;

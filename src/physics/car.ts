@@ -107,6 +107,27 @@ export class Car {
     // Initialize collider positions/broad phase before the first suspension raycast.
     this.world.step();
   }
+  /** Place a stopped vehicle at a surveyed loading bay or saved coordinate.
+   * Keep the rigid body, fuel and condition; synchronize streamed colliders. */
+  relocate(x:number,progress:number,y:number,yaw:number,sync=true):void{
+    const local=this.origin-progress;
+    if(sync&&Math.abs(local)>2048){this.rear?.rebase(local);this.origin=progress;}
+    this.body.setTranslation({x,y,z:this.origin-progress},true);
+    this.body.setRotation({x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)},true);
+    this.body.setLinvel({x:0,y:0,z:0},true);this.body.setAngvel({x:0,y:0,z:0},true);
+    if(sync){
+      this.rear?.reset(this.body,yaw);this.trafficColliders.sync([],this.origin,progress);
+      this.guardrails.sync(progress,this.origin);this.facilities.sync(progress,this.origin,x);
+      this.bridges.sync(progress,this.origin);this.tunnels.sync(progress,this.origin);
+      this.garages.sync(progress,this.origin);this.garageExits.sync(progress,this.origin);
+    }
+    this.telemetry={...this.telemetry,speed:0,steer:0};
+  }
+  restoreCondition(health:number,temperature:number,distance:number):void{
+    this.condition.restore(health,temperature);this.distance=distance;
+    if(this.condition.disabled)this.operation.stopEngine();
+    this.telemetry={...this.telemetry,distance};this.refreshOperation();
+  }
   /** Global longitudinal coordinate; the local physics origin is periodically rebased. */
   get progress(): number { return this.origin - this.body.translation().z; }
   get worldOrigin(): number { return this.origin; }
@@ -123,7 +144,7 @@ export class Car {
     this.trafficColliders.sync([], this.origin, this.progress);
     const s = this.spawn?.progress ?? (initial ? 0 : this.progress);
     this.guardrails.sync(s, this.origin);
-    this.facilities.sync(s, this.origin);
+    this.facilities.sync(s, this.origin, this.spawn?.x??this.body.translation().x);
     this.bridges.sync(s,this.origin);
     this.tunnels.sync(s,this.origin);
     this.garages.sync(s,this.origin);
@@ -227,7 +248,7 @@ export class Car {
   step(rawInput: Controls, vehicles: readonly TrafficVehicle[] = []): void {
     this.trafficColliders.sync(vehicles, this.origin, this.progress);
     this.guardrails.sync(this.progress, this.origin);
-    this.facilities.sync(this.progress, this.origin);
+    this.facilities.sync(this.progress, this.origin, this.body.translation().x);
     this.bridges.sync(this.progress,this.origin);
     this.tunnels.sync(this.progress,this.origin);
     this.garages.sync(this.progress,this.origin);
@@ -321,7 +342,7 @@ export class Car {
       this.origin -= local.z;
       this.body.setTranslation({ x: local.x, y: local.y, z: 0 }, true);
       this.guardrails.sync(this.progress, this.origin);
-      this.facilities.sync(this.progress, this.origin);
+      this.facilities.sync(this.progress, this.origin, this.body.translation().x);
       this.bridges.sync(this.progress,this.origin);
       this.tunnels.sync(this.progress,this.origin);
       this.garages.sync(this.progress,this.origin);

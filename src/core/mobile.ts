@@ -2,7 +2,7 @@ import { clamp } from './driving.ts';
 import type { MirrorQuality } from './mirrors.ts';
 
 export type Sensitivity = 'gentle' | 'normal' | 'quick';
-export type Quality = 'auto' | 'low' | 'balanced' | 'high';
+export type Quality = 'auto' | 'low' | 'balanced' | 'high' | 'ultra';
 export interface MobileSettings { sensitivity: Sensitivity; quality: Quality; showFps: boolean; mirrorQuality: MirrorQuality }
 export const DEFAULT_SETTINGS: MobileSettings = { sensitivity: 'normal', quality: 'auto', showFps: false, mirrorQuality: 'auto' };
 
@@ -12,7 +12,7 @@ export function parseSettings(raw: string | null): MobileSettings {
     const v = JSON.parse(raw ?? 'null');
     return {
       sensitivity: ['gentle', 'normal', 'quick'].includes(v?.sensitivity) ? v.sensitivity : 'normal',
-      quality: ['auto', 'low', 'balanced', 'high'].includes(v?.quality) ? v.quality : 'auto',
+      quality: ['auto', 'low', 'balanced', 'high', 'ultra'].includes(v?.quality) ? v.quality : 'auto',
       showFps: v?.showFps === true,
       mirrorQuality: ['auto', 'off', 'low', 'balanced', 'high'].includes(v?.mirrorQuality) ? v.mirrorQuality : 'auto'
     };
@@ -56,7 +56,7 @@ export class PerformancePolicy {
   fps: number | null = null;
   quality: Quality = 'auto';
   get scale(): number {
-    return this.quality === 'auto' ? this.autoScale : { low: .65, balanced: .85, high: 1 }[this.quality];
+    return this.quality === 'auto' ? this.autoScale : { low: .65, balanced: .85, high: 1, ultra: 1.15 }[this.quality];
   }
   setQuality(value: Quality): void {
     this.quality = value; this.autoScale = 1; this.reset();

@@ -1,4 +1,5 @@
-import { cityFlyoverAt, cityParkingAt } from './city.ts';
+import { networkDriveArea } from './travel-network.ts';
+import { cityFlyoverAt, cityParkingAt, cityRoad } from './city.ts';
 import { cityStationGarageAt, stationRecovery } from './city-station.ts';
 import { garageExitAtOffset, garageExitRecovery } from './garage-exit.ts';
 import { garageAtOffset, garageRecoveryArea, garageApproachAtOffset } from './garage.ts';
@@ -65,6 +66,7 @@ export function isForecourt(progress: number, offset: number): boolean {
 export function outsideRecoveryBounds(progress: number, offset: number): boolean {
   if (offset < OPPOSITE_CENTER && oppositeServiceSection(progress) && offset >= oppositeOuterRailOffset(progress)-5) return false;
   if (garageExitRecovery(progress,offset) || garageRecoveryArea(progress,offset) || interchangeRecoveryArea(progress, offset) || stationRecovery(progress,roadCenter(progress)+offset*Math.hypot(1,roadSlope(progress)))) return false;
+  if(Math.abs(offset)>1050&&networkDriveArea(progress,roadCenter(progress)+offset*Math.hypot(1,roadSlope(progress)),14))return false;
   const rural = ruralAt(progress);
   if (rural) { const scenic=scenicBand(progress,rural); if(scenic&&offset>=scenic[0]-22&&offset<=scenic[1]+22)return false; const [left,right]=ruralBands(progress,rural); if(offset>=left[0]-22&&offset<=right[1]+22)return false; if(Math.abs(progress-rural.village)<=12&&Math.abs(offset-ruralCenter(progress,rural))<=VILLAGE_SIDE_REACH+8)return false; }
   return offset < -45 || offset > Math.max(45, outerRailOffset(progress) + 5);
@@ -86,6 +88,8 @@ export function roadSurface(progress: number, offset: number, height = .65): 'mo
   const opposite = oppositeServiceSection(progress);
   if (opposite && offset >= oppositeServicePavedLeft(progress)! && offset <= opposite.right) return 'service';
   if(exit?.surface)return 'interchange';
+  if(cityRoad(progress,roadCenter(progress)+offset*Math.hypot(1,roadSlope(progress))))return 'interchange';
+  if(Math.abs(offset)>1050&&networkDriveArea(progress,roadCenter(progress)+offset*Math.hypot(1,roadSlope(progress))))return 'interchange';
   if (ruralPaved(progress,offset) || garageApproachAtOffset(progress,offset)) return 'rural';
   if (countryRoad(progress,offset)) return 'interchange';
   if (onInterchangeRamp(progress, offset) || onBridge(progress, offset, height)) return 'interchange';

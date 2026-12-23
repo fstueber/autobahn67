@@ -1,4 +1,4 @@
-import { city, citiesNear, cityTerminal, CITY_STOP_LINE } from './city.ts';
+import { city, citiesNear, cityTerminal, cityGridColumns, cityGridRows, CITY_STOP_LINE } from './city.ts';
 import { BUS_CAPACITY, type BusPose, type Rider } from './transit.ts';
 import type { Pedestrian } from '../traffic/pedestrians.ts';
 
@@ -11,13 +11,15 @@ interface Gate {distance:number; axis:'x'|'progress'; x:number; progress:number}
 export interface CityBusRoute { points:Point[]; stops:CityBusStop[]; gates:Gate[]; length:number }
 const COLORS=[0x326a91,0xb17442,0x77598e,0x4d8b63,0xa34f58];
 const TRANSFER_SECONDS=2.1;
+const outerRoutes=new WeakMap<ReturnType<typeof city>,CityBusRoute>();
 export const cityLine=(side:-1|1)=>side===1?'301':'302';
 export const cityDistrict=(side:-1|1)=>side===1?'Oststadt':'Weststadt';
 export const loopDistance=(from:number,to:number,length:number)=>((to-from)%length+length)%length;
 
 /** A clockwise right-hand loop on the existing outer streets. Rounded right
  * turns replace the previous instantaneous terminal lane/yaw changes. */
-export function cityBusRoute(id:number,side:-1|1):CityBusRoute {
+export function cityBusRoute(id:number,side:-1|1,extended=false):CityBusRoute {
+  if(extended){const c=city(id,side),cached=outerRoutes.get(c);if(cached)return cached;const route=suburbanBusRoute(id,side);outerRoutes.set(c,route);return route;}
   const c=city(id,side), left=c.columns[0]+2.35,right=c.columns.at(-1)!-2.35;
   const low=c.rows[0]+2.35,high=c.rows.at(-1)!-2.35,R=7;
   const points:Point[]=[],stops:CityBusStop[]=[],gates:Gate[]=[];
@@ -65,6 +67,31 @@ export function cityBusRoute(id:number,side:-1|1):CityBusRoute {
   arc(left+R,low+R,-Math.PI/2,-3*Math.PI/2);
   return {points,stops,gates,length:points.at(-1)!.distance};
 }
+/** Additional outer ring, using the complete metropolis grid. */
+function suburbanBusRoute(id:number,side:-1|1):CityBusRoute{
+  const c=city(id,side),cols=cityGridColumns(c),rows=cityGridRows(c),L=cols[0],H=cols.at(-1)!,bottom=rows[0],top=rows.at(-1)!;
+  const left=L+2.35,right=H-2.35,low=bottom+2.35,high=top-2.35,R=7,points:Point[]=[],stops:CityBusStop[]=[],gates:Gate[]=[];
+  const district=cityDistrict(side),line=side===1?'401':'402';
+  const add=(x:number,progress:number,yaw:number,turning=false)=>{
+    const old=points.at(-1);points.push({x,progress,yaw,turning,distance:old?old.distance+Math.hypot(x-old.x,progress-old.progress):0});
+  };
+  const gate=(x:number,p:number,yaw:number,axis:Gate['axis'],cx:number,cp:number)=>{add(x,p,yaw);gates.push({distance:points.at(-1)!.distance,axis,x:cx,progress:cp});};
+  const stop=(x:number,p:number,d:1|-1)=>{
+    const yaw=d===1?0:Math.PI,index=stops.length;add(x,p,yaw);
+    stops.push({id:`suburban-bus:${id}:${side}:${index}`,name:`${district} Quartier ${index+1}`,village:district,district,progress:p,x,curbX:x+d*3.1,yaw,direction:d,cityId:id,side,line,distance:points.at(-1)!.distance});
+  };
+  const arc=(cx:number,cp:number,start:number,yaw:number)=>{for(let i=1;i<=16;i++){const a=start-i*Math.PI/32;add(cx+R*Math.cos(a),cp+R*Math.sin(a),yaw-i*Math.PI/32,true);}};
+  add(left,low+R,0);
+  for(let i=0;i<rows.length-1;i++){stop(left,(rows[i]+rows[i+1])/2,1);gate(left,rows[i+1]-CITY_STOP_LINE-6,0,'progress',L,rows[i+1]);}
+  add(left,high-R,0);arc(left+R,high-R,Math.PI,0);
+  for(const x of cols.slice(1))gate(x-CITY_STOP_LINE-6,high,-Math.PI/2,'x',x,top);
+  add(right-R,high,-Math.PI/2);arc(right-R,high-R,Math.PI/2,-Math.PI/2);
+  for(let i=rows.length-1;i>0;i--){stop(right,(rows[i]+rows[i-1])/2,-1);gate(right,rows[i-1]+CITY_STOP_LINE+6,-Math.PI,'progress',H,rows[i-1]);}
+  add(right,low+R,-Math.PI);arc(right-R,low+R,0,-Math.PI);
+  for(const x of cols.slice(0,-1).reverse())gate(x+CITY_STOP_LINE+6,low,-3*Math.PI/2,'x',x,bottom);
+  add(left+R,low,-3*Math.PI/2);arc(left+R,low+R,-Math.PI/2,-3*Math.PI/2);
+  return {points,stops,gates,length:points.at(-1)!.distance};
+}
 export function cityBusPoseAt(route:CityBusRoute,distance:number):Point {
   const d=loopDistance(0,distance,route.length),points=route.points;
   let lo=0,hi=points.length-1;
@@ -86,6 +113,7 @@ export function cityBusProjection(route:CityBusRoute,x:number,p:number):{distanc
 export function cityBusStopsNear(from:number,to:number):CityBusStop[] {
   return citiesNear(from,to).flatMap(c=>cityBusRoute(c.id,c.side).stops).filter(s=>s.progress>=from&&s.progress<to);
 }
+export function suburbanBusStopsNear(from:number,to:number):CityBusStop[]{return citiesNear(from,to).flatMap(c=>cityBusRoute(c.id,c.side,true).stops).filter(s=>s.progress>=from&&s.progress<to);}
 export function atCityBusStop(p:BusPose,s:CityBusStop):boolean {
   return Math.abs(p.progress-s.progress)<=3&&Math.abs(p.x-s.x)<=.8&&p.y>1&&p.y<2.8&&Math.cos(p.yaw-s.yaw)>.985&&p.speed<=.3;
 }
@@ -107,10 +135,16 @@ export class CityBusService {
   get busy(){return this.doors&&(!this.served||!!this.transfer);}
   get scheduled(){return this.due;}
   get waiting(){return this.queue.length+Number(!!this.transfer?.boarding);}
-  constructor(id:number,side:-1|1,line=cityLine(side),prefix='city-player',startIndex=0,capacity=BUS_CAPACITY){
-    this.capacity=capacity;this.cityId=id;this.side=side;this.line=line;this.prefix=prefix;this.route=cityBusRoute(id,side);this.stops=this.route.stops;
+  constructor(id:number,side:-1|1,line=cityLine(side),prefix='city-player',startIndex=0,capacity=BUS_CAPACITY,extended=false){
+    this.capacity=capacity;this.cityId=id;this.side=side;this.line=line;this.prefix=prefix;this.route=cityBusRoute(id,side,extended);this.stops=this.route.stops;
     this.startIndex=this.index=startIndex;this.prepare();
   }
+  resumeProgress(s:{index:number;elapsed:number;completed:number;transported:number;onTime:number;missed:number;delay:number;tripStart:number;scheduled:number;sequence:number;riders:Rider[]}){
+    this.index=Math.min(s.index,this.stops.length-1);this.elapsed=s.elapsed;this.tripStart=s.tripStart;this.due=s.scheduled;this.sequence=s.sequence;
+    this.completed=s.completed;this.transported=s.transported;this.onTime=s.onTime;this.missed=s.missed;this.delay=s.delay;
+    this.riders.splice(0,this.riders.length,...s.riders.slice(0,this.capacity));this.serial=this.transported+100;this.prepare();
+  }
+  saveProgress(){return {index:this.index,elapsed:this.elapsed,completed:this.completed,transported:this.transported,onTime:this.onTime,missed:this.missed,delay:this.delay,direction:this.direction,tripStart:this.tripStart,scheduled:this.scheduled,sequence:this.sequence,riders:this.riders.map(r=>({...r})),region:this.cityId};}
   private prepare(){
     this.served=false;this.dwell=0;this.queue=[];
     const n=2+((this.cityId+this.index+(this.side===1?1:2))%3+3)%3;
@@ -157,7 +191,7 @@ export class CityBusService {
     const result=[...this.queue.map(point),...this.departing.map(d=>({...d.person}))];
     if(this.transfer){const t=this.transfer,a=point(t.rider,0),f=Math.min(1,t.elapsed/TRANSFER_SECONDS),k=t.boarding?f:1-f;
       const x=p.x+1.35*Math.cos(p.yaw)-3.8*Math.sin(p.yaw),progress=p.progress+1.35*Math.sin(p.yaw)+3.8*Math.cos(p.yaw);
-      result.push({...a,x:a.x+(x-a.x)*Math.max(0,2*k-1),progress:a.progress+(progress-a.progress)*Math.min(1,2*k),yaw:Math.atan2(a.x-x,a.progress-progress)+(t.boarding?0:Math.PI),moving:true,stride:t.elapsed*1.5});}
+      result.push({...a,x:a.x+(x-a.x)*Math.max(0,2*k-1),progress:a.progress+(progress-a.progress)*Math.min(1,2*k),yaw:Math.atan2(a.x-x,a.progress-progress)+(t.boarding?0:Math.PI),moving:true,boarding:true,y:Math.max(0,p.y-1)*Math.max(0,2*k-1),stride:t.elapsed*1.5});}
     return result;
   }
 }

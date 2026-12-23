@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {paintMaterial,realisticTexture} from './realistic-materials.ts';
 import { CITY_TRAIN_LENGTH, CITY_TRAIN_SERVICES, type CityTrainPose } from '../core/city-station.ts';
 
 const liveries=[0x275d8f,0xa42f3a,0x3c8474,0x315e9d,0xad7539,0x7b426d];
@@ -11,7 +12,7 @@ export class TrainModel {
   private readonly track:number;
   constructor(track:number){
     this.track=track;
-    const shell:Part[]=[],stripe:Part[]=[],windows:Part[]=[],gear:Part[]=[],lights:Part[]=[],seats:Part[]=[],interior:Part[]=[];
+    const shell:Part[]=[],stripe:Part[]=[],windows:Part[]=[],gear:Part[]=[],lights:Part[]=[],seats:Part[]=[],interior:Part[]=[],rack:Part[]=[];
     const color=liveries[(track-1)%liveries.length],type=CITY_TRAIN_SERVICES[track-1].type;
     const doorMaterial=new THREE.MeshLambertMaterial({color:type==='InterCity'?0xe6e9eb:0x738b99});
     const add=(a:Part[],x:number,y:number,z:number,w:number,h:number,l:number)=>a.push({x,y,z,w,h,l});
@@ -19,8 +20,19 @@ export class TrainModel {
       const z=(i-2)*15.8;
       add(shell,0,1.26,z,3.2,.18,14.8);
       add(shell,0,-1.16,z,3.2,.18,14.8);
-      for(const end of [-1,1]) add(shell,0,.06,z+end*7.32,3.2,2.25,.16);
+      for(const end of [-1,1]){
+        if(i===0&&end===-1||i===4&&end===1){
+          add(shell,0,-.55,z+end*7.32,3.2,1.1,.16);
+          add(shell,0,1.13,z+end*7.32,3.2,.23,.16);
+          for(const d of [-1,1])add(shell,d*1.47,.55,z+end*7.32,.25,1.1,.16);
+          add(windows,0,.55,z+end*7.32,.02+2.67,1.06,.04);
+          add(gear,0,-.48,z+end*6.9,2.85,.35,.72);
+        }
+        else {for(const side of [-1,1])add(shell,side*1.14,.06,z+end*7.32,.92,2.25,.16);add(shell,0,1.12,z+end*7.32,1.36,.18,.16);}
+      }
       add(interior,0,-1.045,z,2.98,.07,14.5);
+      for(const side of [-1,1]){add(rack,side*1.18,.98,z,.55,.055,10.4);for(const d of [-4.7,0,4.7])add(rack,side*1.4,.85,z+d,.04,.48,.045);}
+      for(const side of [-1,1])for(const d of [-4.5,-1.5,1.5,4.5])add(interior,side*1.06,-.40,z+d,.65,.05,.38);
       for(const x of [-1.57,1.57]){
         // Reserve full-height door apertures and separate the glazed window band.
         const sideSegments=[[-7.4,-6.68],[-5.32,5.32],[6.68,7.4]];
@@ -51,7 +63,7 @@ export class TrainModel {
         }
       }
       for(const d of [-5,5])add(gear,0,-1.17,z+d,2.65,.25,2.2);
-      if(i<4)add(gear,0,-.55,z+7.9,1.8,.75,1);
+      if(i<4){add(gear,0,-1.13,z+7.9,1.5,.15,1);add(interior,0,-1.045,z+7.9,1.36,.07,1);add(shell,0,1.26,z+7.9,1.6,.18,1);for(const d of [-1,1])add(shell,d*.72,.07,z+7.9,.12,2.2,1);}
       add(lights,0,1.15,z,.26,.045,12.5);
     }
     for(const d of [-1,1]){
@@ -63,10 +75,11 @@ export class TrainModel {
       parts.forEach((p,i)=>{dummy.position.set(p.x,p.y,p.z);dummy.scale.set(p.w,p.h,p.l);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);});
       mesh.computeBoundingSphere();this.body.add(mesh);
     };
-    batch(shell,new THREE.MeshLambertMaterial({color}));
+    batch(shell,paintMaterial(color));
+    batch(rack,new THREE.MeshStandardMaterial({color:0xaeb9bf,metalness:.38,roughness:.42}));
     batch(stripe,new THREE.MeshLambertMaterial({color:type==='CityExpress'?0xf0bd51:0xe9ecee}));
     batch(windows,new THREE.MeshBasicMaterial({color:0x9ec1d2,transparent:true,opacity:.25,depthWrite:false}));
-    batch(seats,new THREE.MeshLambertMaterial({color:type==='Regional'?0x315779:0x694654}));
+    batch(seats,new THREE.MeshStandardMaterial({color:type==='Regional'?0x527698:0x926779,map:realisticTexture('seat'),roughness:.96}));
     batch(interior,new THREE.MeshLambertMaterial({color:0x899796}));
     batch(gear,new THREE.MeshLambertMaterial({color:0x333a40}));
     batch(lights,new THREE.MeshBasicMaterial({color:0xfff0cc}));

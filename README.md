@@ -1,5 +1,106 @@
 # TrafficWorld
 
+## New in 0.4.97 – Human world
+
+The ten cumulative character iterations (0.4.88–0.4.97) replace the old
+low-poly figures throughout the city, station halls, stops and supported
+vehicle cabins. Start with `npm install` and `npm run dev` (or serve `dist/`
+over HTTP). Choose a foot start such as **On foot · Weststadt Hbf**, walk
+toward other people and change the graphics quality in Settings to compare
+detail levels.
+
+- **Characters:** original smooth anatomical cross-section meshes, sculpted
+  faces, eye details, hair styles, coats, skirts, fabric seams, skin/fabric/hair
+  micro-surface maps and deterministic profiles from child to older adult.
+- **Motion:** articulated shoulders, elbows, knees and ankles, distance-driven
+  step cycles with analytical two-bone leg IK, head turns, blinking, mouth
+  movement, seating and standing. No third-party character assets are needed.
+- **Passengers:** bus riders retain seat assignments across boarding and
+  alighting; new riders can walk down the aisle before sitting. Railway and
+  scheduled network vehicles have deterministic ambient seated occupants
+  matched to existing seat positions. These are visual occupants, not an
+  additional ticket or capacity simulation. Taxi interiors remain unchanged.
+- **Daily life:** nearby stationary people form local conversation pairs with
+  speaking/listening gestures; others use phones or carry bags and wheeled
+  luggage. Winter clothing, scarves and umbrellas respond to weather and shelter.
+- **Audio:** spatial, distance-attenuated footfalls, suitcase wheels and
+  murmurs use the existing effects volume. If the browser offers installed
+  local German speech-synthesis voices, nearby people speak short original
+  lines with individual voice selection, pitch and rate. Clear speech depends
+  on the OS voice catalog; the spatial synthesized murmurs work without it.
+- **Graphics:** one shared instanced crowd renderer, three detail levels,
+  stable IDs, bounded geometry and allocated GPU buffers, quality-dependent
+  limits (up to 24 close, 52 medium and 112 far figures in Ultra). Automatic
+  quality follows the existing dynamic resolution policy. Shadows are enabled
+  on high/ultra only.
+- **Save:** older 0.4.77 and 0.4.87 save slots remain readable, including the
+  parked-vehicle operation fix. Crowd identities and appearance are generated
+  from stable IDs and are not added to the save slot.
+
+The character shapes, textures and animations are original procedural assets
+generated in Three.js, not photogrammetric scans or motion-capture glTF
+characters. The model detail, gestures, gait and crowd behavior are improved,
+but this is not yet a photorealistic AAA character pipeline. Bus boarding
+and seating are visual approximations; rail and air passengers have ambient
+seats rather than persistent individual journeys. Local browser speech uses
+distance-dependent volume, while footsteps and murmurs have stereo placement.
+
+See the [changelog](CHANGELOG.md) for individual releases.
+
+## Previous release: 0.4.87 – Living world
+
+Ten cumulative iterations refine the world rather than replacing the features from 0.4.77.
+Start with `npm install` and `npm run dev`, or serve the included production `dist/` over HTTP.
+
+- **Cities and vehicles:** newly varied façades, balconies, shopfronts and rooftop gardens; adaptive signals at outer junctions; smooth lane merges, spinning wheel faces and additional cockpit instruments.
+- **People and rail:** local pedestrian journeys, bags and station-hall visitors; in Drive regional train RE10, select platform 1 or 2 while stopped at a terminus with open doors. The route and points are reserved while travelling; a separate express bypass remains in use.
+- **Airport:** board scheduled aircraft at Gate A or Gate B. Acceleration, climb, cruise, approach and runway phases have distinct speeds; apron vehicles operate near the terminals.
+- **Ferry:** stop at the loading bay, select Load car, then select D and hold the accelerator on the assisted ramp. At the dock, steer and use D/R to position the car on the bounded deck. During the crossing the car stays secure. At the opposite dock, select Unload car and drive along the assisted exit ramp.
+- **Weather:** Settings offers fog, snow, thunderstorm, autumn and winter. Snow reduces traction and braking performance; storms include lightning and synthesized thunder. The visual weather is procedural, not live meteorological data.
+- **Save:** version 0.4.77 saves remain readable. Continue restores manual rail service at rest, scheduled travel phases, ferry position/ramp/deck and player bus schedule/passengers; the bus door-exchange animation resets safely. Transient AI bus rides may still resume on foot. The parked vehicle restores in P, preserving the saved ignition and parking brake. Older saves with a recorded parked-car door restore with the ignition off. No cloud synchronization.
+
+The network is procedural: pedestrians have local routes rather than fully persistent city-wide lives, the station interlocking is scoped to the regional platform choices, airport ground operations are simplified and the ferry uses a bounded kinematic deck and assisted ramp rather than full ship physics.
+
+## Previous release: 0.4.77 – Connected cities
+
+The complete game includes ten cumulative releases (0.4.68–0.4.77). Start the browser game with `npm install` and `npm run dev`, or serve the bundled `dist/` directory using a local HTTP server. The first menu offers cars, buses, train driving, walking and airport/harbour access.
+
+- **Graphics:** more varied, layered forest crowns and finer road texture; all original procedural assets.
+- **Street traffic:** coordinated outer district junctions, dedicated boulevard right-turn approaches, the same signals for AI, rendering and traffic offences.
+- **Rail:** regional express trains on a separate through line, visible passing-loop block signals and pointwork. The local and express tracks are separated; this is not a general-purpose shared-track dispatch simulator.
+- **Station shopping:** eight service counters, a food court and simulated purchases with receipts.
+- **Airport:** start at Airport check-in, walk to baggage drop, security and Gate A, then board the scheduled flight. The original Gate A quick start is still available.
+- **Car ferry:** choose Car · Ferry loading lane. Stop in the yellow-marked loading bay and wait for open doors. Load via the assisted ramp, select D/R and use the accelerator for slow movement on the marked deck lane while docked; the ship carries the car during the crossing. Choose Unload car at the opposite dock. No independent driving on water.
+- **Taxi:** request a destination from a taxi stand, wait for the ordered vehicle, board and leave at its chosen stand. Existing scheduled taxis remain available.
+- **Map / GPS:** open from the cockpit or walking controls, pan, zoom and select a destination. Resume to see distance and bearing. The map shows nearby traffic at the moment it opens. The suggested route is an overview, not a lane-by-lane navigation engine.
+- **Daily life:** nearby sidewalk commuters have time-dependent schedules. This is a local crowd simulation, not persistent city-wide individual pathfinding.
+- **Save:** pause and select Save game. Use Continue saved game on the initial menu. Position, car type, fuel, condition, settings, time, destinations, receipts and supported scheduled rides restore in the same browser. Active manually driven rail services and transient AI bus rides resume safely on foot instead of recreating the full simulation; bus driver timetables restart. Browser local storage is not cloud sync.
+
+See the [changelog](CHANGELOG.md) for all ten iterations and the previous release history.
+
+## Previous release: 0.4.67 – Realism update
+
+The existing open world has received ten cumulative realism iterations. The original, dependency-free generated textures and models now have physically based asphalt and vehicle paint, wet-road gloss, environment reflections, distinct high-rise materials, window lighting, street drainage, more detailed cars, buses, trains, aircraft and ferries, a camera-local cockpit, and textured passenger seats. In **Settings → Graphics quality**, select Automatic, Low, Medium, High or Ultra. High and Ultra enable a moving directional shadow map and Ultra increases resolution; Automatic adapts resolution without altering physics. A WebGL 2 GPU is recommended for the dense cities. All textures, models and sound effects are original procedural assets, not photogrammetry or licensed vehicle meshes.
+
+Hotels now provide a ground floor and two furnished upper floors; use the central stair flights or the blue lift marker, which cycles between the floors. The city parking ramps also work on foot. Other high-rise upper floors remain scenery. Sidewalk pedestrians and platform passengers are simulated locally. Regional services use preselected curved platform loops and route-authority lights; interactive point switching and shared-track dispatch/interlocking remain future work. See [Realism update](docs/realism.md) and [Changelog](CHANGELOG.md).
+
+## Previous release: 0.4.57 – Open world
+
+Start on foot at either main station, a regional station, an airport gate, the harbour or neighbouring cities. Drive a car, bus or railway vehicle, then stop, secure it (P/parking brake, engine off) and choose **Exit vehicle**. Move with WASD or the walking pad; drag the scene to look around. The nearby transport selector shows actual stop names, distance and relative direction. Use marked lifts to reach the station/metro floors.
+
+At a scheduled vehicle with an open door, choose **Board**. Walk along the aisle or press **Sit down**; alight at any stop with open doors. New routes S3/S4, U3/U4, RE10/RE11, taxi shuttles, X50, TW101 and F1 join the original city bus and mainline railway services. To drive the new street tram, cross-metro or regional rail line, select its drive option; wait for passenger exchange before closing doors and use W/S to apply traction/braking. The supervised controller stops at platforms and reverses at the ends. Leave the cab at an open platform to hand control back to the automatic timetable.
+
+The added services use deterministic scheduled routes and simplified original 3D models. Taxi services run between designated stops rather than taking arbitrary addresses; aircraft and ships follow automatic routes (no flight or marine pilot controls). The city interiors include ground-floor lobbies, shops and plazas; other buildings are scenery and the world has a finite lateral terrain boundary. Network vehicles have simplified door access and independent route simulation; real rail turnouts, full industrial logistics, detailed air traffic control and full taxi dispatch remain future work.
+
+
+## Previous release: 0.4.47 – Metropolis
+
+Two much larger cities at each motorway interchange, each with 14 longitudinal and 13 transverse streets, approximately 2.3 km² of urban grid, six mainline tracks and 24-stop outer bus rings (401/402). Each city also features five elevated Stadtbahn stops and five underground metro stops; both services can be driven or ridden.
+
+- Select a mainline train, Stadtbahn, metro or bus route on the start screen. Rail operation: wait for the dwell to finish, close doors, hold **W** / Power to accelerate and **S** / Brake to slow down; the signal and speed supervision prevent overrunning a station. Open doors at the platform. Terminal reversal is automatic.
+- To walk in the city, stop, select P, switch off the engine and choose Exit vehicle. Follow station signs, use the transfer lifts and approach an open vehicle door to board. Alight only at a stopped vehicle with open doors. Stand and walk inside the mainline trains using the on-screen seat control.
+- Station shops are browse-only; hotels, malls and taxi-coloured cars are scenery/traffic, not complete businesses or a taxi dispatch simulation. Stadtbahn tracks are elevated and dedicated; the metro is underground. Track selection is a start-screen assignment, not a physical turnout.
+
 A mobile-first browser driving and transport adventure. Version 0.4.42 adds [rail transfers](docs/city-districts.md#rail-transfers-0442): all four platform areas are walkable via paired escalators and a footbridge, trains have working doors and interiors, and players can ride between Weststadt and Oststadt. The game is now called TrafficWorld; existing local settings retain their original storage keys. Version 0.4.41 adds [living railway stations](docs/city-districts.md#living-railway-stations-0441): six staggered train services, six tracks, four populated platform areas and distinct five-coach trains. Version 0.4.40 adds [major city stations](docs/city-districts.md#major-city-stations-0440): four-track urban terminals, longer through-trains, broader concourses and a more convincing big-city rail presence. Version 0.4.39 adds [walkable station interiors](docs/city-districts.md#station-interiors-0439), a floor-aware pedestrian mode, lift access from all five basement levels, and corrected vehicle ramps. Version 0.4.38 adds [city central stations](docs/city-districts.md#city-central-stations-0438): paired Weststadt/Oststadt rail hubs, visible shuttle trains, elevated platforms and five-level station garages beneath the halls. Version 0.4.37 adds [city mobility](docs/city-districts.md#city-mobility-0437): left-turning traffic, marked turn lanes, street-connected parking visits and experimental articulated buses. Version 0.4.36 adds [city services](docs/city-districts.md#city-services-0436): player-selectable double-deckers, off-street bus terminals, AI right turns and upper-deck parking visits. Version 0.4.35 adds [urban infrastructure](docs/city-districts.md#living-city-0435): wider avenues, elevated roads, pedestrian crossings, night lighting, two bus terminal platforms and two-level parking garages. Version 0.4.34 adds [urban ring bus services](docs/city-districts.md#city-bus-network-0434), sixteen stops per interchange, live estimated departure displays and selectable city bus lines 301 and 302. Version 0.4.32 adds [drivable city districts](docs/city-districts.md) on both sides of each Autobahn overpass, with connected street grids, high-rise buildings, city signals, and simulated city traffic. Version 0.4.31 turns both sides of the Autobahn overpass into busy urban approach corridors, with longer straight city avenues, high-rises, extra city bridges and animated ambient traffic. Version 0.4.30 refines the [interchanges and straight crossroad continuations](docs/interchanges.md) and fixes the [B5 party tunnel geometry](docs/underground-parking.md#party-tunnel-refinement-0430). Version 0.4.29 adds [scheduled AI bus traffic](docs/scheduled-buses.md), two overlapping lines, automatic passenger exchanges and shared live departure displays in both car and bus mode. Version 0.4.28 adds the selectable [regional bus and line 201](docs/regional-bus.md), with two-direction village stops, real-time LED displays, passenger exchange and a door interlock. Version 0.4.27 adds [neon-lit B5 exits](docs/underground-parking.md#direct-autobahn-exit-from-b5) with a shared uphill tunnel and a 300 m acceleration lane, continuous eastern country roads and full-footprint scenery clearance. Version 0.4.26 rebuilds [Autobahn interchanges](docs/interchanges.md) with four single-lane ramps, 300 m auxiliary lanes and a through Landstraße on both sides of the motorway. Version 0.4.25 adds [service areas on both carriageways](docs/service-areas.md), with independent AI visitors, fuel bays, workshops, parking, kiosks and walking. Version 0.4.24 adds [motorway tunnels](docs/motorway-tunnels.md), with two three-lane bores, illuminated interiors, dry road physics and signed speed limits. Version 0.4.22 adds [garage arrivals and departures across all five underground levels](docs/underground-parking.md#ai-vehicles-and-lighting), with ramp-following cars, parking reservations and yielding at the village access. Version 0.4.21 adds [five-level underground car parks](docs/underground-parking.md) in every main village and scenic settlement, with fluorescent lighting, colour-coded levels, AI parking and player parking markers. Version 0.4.20 adds [grade-separated interchanges and drivable Autobahn overpasses](docs/interchanges.md), with entrance and exit ramps for both carriageways. Version 0.4.19 adds [named destinations, scenic alternate roads and an optional navigation map](docs/destinations.md). Version 0.4.18 adds [traffic regulations](docs/traffic-regulations.md), speed signs, cameras and a driving offence log. Version 0.4.17 adds [living villages](docs/villages.md), with side streets, crossing traffic, pavements, pedestrians, parking bays and village landmarks. Version 0.4.16 adds [oncoming rural traffic and tractors](docs/landstrasse.md#two-way-traffic-and-overtaking), with passing advisories and solid centre lines. Version 0.4.15 adds [Landstraße](docs/landstrasse.md): signed motorway exits, rural roads, villages, forests, roundabouts and traffic lights with a connected return ramp. Version 0.4.14 adds optional [background music](docs/background-music.md) with two original procedural soundtracks and a separate music volume. Version 0.4.13 introduces [Kiosk and pedestrians](docs/kiosk.md): walk around service areas, visit the shop and inspect products. [Motorway Incidents](docs/motorway-incidents.md) include temporary breakdowns, lane obstructions and traffic queues. Living service areas include AI parking, truck stops and workshop visitors. It features a minimal single-row cockpit and retains **Heavy Rain & Traffic Skids**, which adds occasional AI skids in heavy rainfall, alongside automatic weather, gradual road drying and weather-aware adaptive cruise. Select Clear, Rain, Heavy rain or Automatic weather independently of the day/night cycle. The minimal cockpit, windscreen wipers, wet-road effects, petrol pumps, repair workshops, traffic, mirrors and sound remain available. The first service exit is at 800 m, repeating every 4.8 km. See [Heavy Rain & Traffic Skids](docs/heavy-rain.md), [Dynamic Weather](docs/dynamic-weather.md), [Day/Night Cycle](docs/day-night.md) and [Weather & Lighting](docs/weather.md).
 
 ## Start locally
@@ -7,7 +108,7 @@ A mobile-first browser driving and transport adventure. Version 0.4.42 adds [rai
 Requirements: Node.js 22.13 or newer (Node 22 LTS recommended), npm, a WebGL 2 browser.
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
@@ -113,4 +214,4 @@ Vite uses `base: './'`, so the build supports a repository subpath as well as a 
 
 ## Validation status
 
-npm dependencies are unavailable in the authoring environment. All 165 dependency-free unit tests pass on Node.js 22.16.0. Earlier releases passed static Chromium cockpit checks. The new wet-road audio and core modules pass strict type checking. The production build, Rapier integration, Three.js rendering and integrated running-game browser tests remain unverified. Physical smartphone testing is still required. No package lock is included; run `npm install`, commit the generated `package-lock.json`, and switch CI and deployment to `npm ci` for reproducible installs.
+This release includes the package lock and a prebuilt production bundle. The full automated unit, physics and renderer suites and targeted 0.4.77 regression tests were executed in the development environment. The graphics presets are not calibrated for every GPU; physical mobile-device and sustained ultra-quality performance testing remain open.

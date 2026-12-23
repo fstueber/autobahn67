@@ -1,6 +1,6 @@
 import { CityParkingTraffic, MAX_CITY_PARKING_TRAFFIC } from './city-parking-traffic.ts';
 import { CityTraffic, MAX_CITY_TRAFFIC } from './city-traffic.ts';
-import { CityTransitTraffic, MAX_CITY_TRANSIT_TRAFFIC } from './city-transit.ts';
+import { CityTransitTraffic, MAX_CITY_TRANSIT_TRAFFIC, MAX_SUBURBAN_BUSES } from './city-transit.ts';
 import { TransitTraffic, MAX_TRANSIT_TRAFFIC } from './transit-traffic.ts';
 import { tunnelAt, tunnelWetnessFactor } from '../core/tunnel.ts';
 import { GarageTraffic, MAX_GARAGE_TRAFFIC } from './garage-traffic.ts';
@@ -25,7 +25,7 @@ import type { LaneChange, Follower } from './lane-change.ts';
 export const TRAFFIC_BEHIND = 160;
 export const TRAFFIC_AHEAD = 780;
 export const MAX_TRAFFIC = 48;
-export const MAX_SCENE_TRAFFIC = MAX_TRAFFIC + 2 * MAX_STATION_TRAFFIC + MAX_RURAL_TRAFFIC + MAX_VILLAGE_TRAFFIC + MAX_GARAGE_TRAFFIC + MAX_TRANSIT_TRAFFIC + MAX_CITY_TRAFFIC + MAX_CITY_TRANSIT_TRAFFIC + MAX_CITY_PARKING_TRAFFIC;
+export const MAX_SCENE_TRAFFIC = MAX_TRAFFIC + 2 * MAX_STATION_TRAFFIC + MAX_RURAL_TRAFFIC + MAX_VILLAGE_TRAFFIC + MAX_GARAGE_TRAFFIC + MAX_TRANSIT_TRAFFIC + MAX_CITY_TRAFFIC + MAX_CITY_TRANSIT_TRAFFIC + MAX_SUBURBAN_BUSES + MAX_CITY_PARKING_TRAFFIC;
 const BUFFER = 80;
 const MAX_PER_LANE = MAX_TRAFFIC / 6;
 const JITTER = 12;
@@ -37,6 +37,7 @@ export function trafficWindow(center:number,direction:Direction=1,buffer=0):{fro
 export interface TrafficVehicle {
   readonly id: string;
   readonly kind: VehicleKind;
+  readonly role?: 'taxi'|'delivery'|'municipal'|'emergency';
   readonly direction: Direction;
   /** Lane number in the traffic's own direction, 0 = rightmost. */
   readonly lane: number;
@@ -140,7 +141,9 @@ export class Traffic {
   private readonly seed: number;
   private readonly allowLaneChanges: boolean;
   constructor(seed = 2026, allowLaneChanges = true) { this.allowLaneChanges = allowLaneChanges; this.seed = seed; this.stations = new StationTraffic(seed); this.oppositeStations=new StationTraffic(seed,-1); this.skidRandom = seededRandom(seed ^ 0x51c0a91); this.incidentRandom = seededRandom(seed ^ 0x9a527f13); this.populate(0); }
-  get time(): number { return this.ticks * STEP; }
+  private timeOffset=0;
+  get time(): number { return this.ticks * STEP+this.timeOffset; }
+  restoreTime(time:number){this.timeOffset=Math.max(0,time)-this.ticks*STEP;}
   get activeCount(): number { return this.streams.reduce((n, lane) => n + lane.length, 0); }
 
   private makeVehicle(index: number, progress: number, slot?: number): TrafficVehicle {
@@ -333,7 +336,7 @@ export class Traffic {
       cars.push(...this.oppositeStations.step(player,[...cars,...this.transit.motorway],cars.length+this.rural.transferCount<MAX_TRAFFIC&&!this.stations.merging.length,this.weatherRisk));
     }
     this.city.step(player,this.time,this.weatherRisk,[...this.cityTransit.vehicles,...this.cityParking.vehicles]);
-    this.cityTransit.step(player,this.time,this.weatherRisk,[...this.city.vehicles,...this.cityParking.vehicles]);
+    this.cityTransit.step(player,this.time,this.weatherRisk,[...this.city.vehicles,...this.cityParking.vehicles],this.city.signals);
     this.cityParking.step(player,[...this.city.vehicles,...this.cityTransit.vehicles]);
     this.transit.step(this.time,player,[...cars,...this.rural.vehicles,...this.village.vehicles,...this.stations.vehicles,...this.oppositeStations.vehicles,...this.cityTransit.vehicles],this.weatherRisk,this.village.blockedRoute);
     const merging = [...this.stations.merging,...this.oppositeStations.merging,...this.rural.merging,...this.transit.motorway];

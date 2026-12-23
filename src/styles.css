@@ -252,5 +252,30 @@ button:disabled { cursor: default; opacity: .65; }
 #station-lift:not([hidden]) { pointer-events:auto; align-self:flex-start; background:#202b34ee; color:#edf4f8; padding:8px; border-radius:6px; }
 #station-lift select, #station-lift button { min-height:40px; font:inherit; }
 
-#train-action:not([hidden]) { pointer-events:auto; align-self:center; min-height:44px; padding:8px 18px; background:#184e69; color:#fff; border:1px solid #78bad9; border-radius:6px; font:inherit; }
+#train-action:not([hidden]), #bus-ride-action:not([hidden]), #train-seat:not([hidden]), #urban-lift:not([hidden]), #urban-action:not([hidden]) { pointer-events:auto; align-self:center; min-height:44px; padding:8px 18px; background:#184e69; color:#fff; border:1px solid #78bad9; border-radius:6px; font:inherit; }
 #train-action:disabled { opacity:.65; }
+
+#rail-controls:not([hidden]){pointer-events:auto;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;align-self:center;background:#101b25ee;border:1px solid #536a7a;border-radius:8px;padding:8px;color:#fff}
+#rail-controls strong{font-size:22px;min-width:100px;text-align:center}
+#rail-controls button{min-height:44px;padding:8px 14px;font:inherit;touch-action:none}
+.rail-driving .walk-pad{display:none}
+
+#travel-guide{align-self:center;max-width:min(95%,520px);display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;padding:6px 9px;background:#142028e8;border:1px solid #6c8492;border-radius:6px;font-size:12px;pointer-events:auto;}
+#travel-guide select{min-width:0;max-width:100%;height:34px;background:#20313e;color:#eef6fa;border:1px solid #637984;border-radius:4px;}
+#travel-direction{flex-basis:100%;color:#eacc84;}
+#network-action,#network-lift{pointer-events:auto;align-self:center;background:#243f52;color:#fff;border:1px solid #a6c4d2;border-radius:6px;padding:8px 14px;min-height:42px;}
+#network-action:disabled{opacity:.6;}
+
+#leave-driver{pointer-events:auto;align-self:center;background:#243f52;color:#fff;border:1px solid #a6c4d2;border-radius:6px;padding:8px 14px;min-height:42px;}
+
+.journey-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:min(90vw,640px);padding:7px 10px;background:#172b36ee;border:1px solid #536e7b;border-radius:8px;color:#e3edf2;font-size:13px}
+.journey-actions[hidden],.journey-gps[hidden]{display:none}
+.journey-actions select,.journey-map select{max-width:min(78vw,440px);padding:7px;background:#1f3540;color:#e7f2f6;border:1px solid #68818f;border-radius:5px}
+.journey-gps{font-size:12px;color:#ace4ff;max-width:220px}
+.journey-map{width:min(94vw,920px);max-height:92dvh;overflow:auto;background:#182a33;color:#ecf4f7;border:1px solid #627e8c;border-radius:12px;padding:14px;box-shadow:0 12px 50px #06141cd9}
+.journey-map::backdrop{background:#071017ba}
+.journey-map-head,.journey-map-controls{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-bottom:8px}
+.journey-map canvas{display:block;width:100%;height:auto;max-height:60dvh;object-fit:contain;touch-action:none;cursor:grab;margin:10px 0;border:1px solid #526a76;border-radius:5px}
+.journey-map button{background:#2d4958;color:#e7f2f7;border:1px solid #68818f;border-radius:5px;padding:7px 12px;cursor:pointer}
+.journey-map p{margin:8px 0;font-size:14px}
+#drive-save-status,#walk-save-status{font-size:12px;margin:6px 0;color:#bce6d7}

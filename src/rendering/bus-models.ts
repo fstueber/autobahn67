@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import {paintMaterial,realisticTexture} from './realistic-materials.ts';
 import { busStop, type BusPose, type BusService } from '../core/transit.ts';
-import { CityBusService, cityBusStopsNear, type CityBusStop } from '../core/city-transit.ts';
+import { CityBusService, cityBusStopsNear, suburbanBusStopsNear, type CityBusStop } from '../core/city-transit.ts';
 import { ruralRoutes } from '../core/rural-road.ts';
 import type { TransitArrival } from '../traffic/transit-traffic.ts';
 import { clockText } from '../core/day-night.ts';
@@ -11,16 +12,14 @@ export class BusModels {
   private readonly lower=new THREE.Group();
   private readonly upper=new THREE.Group();
   private readonly doors:THREE.Mesh[]=[];
-  private readonly seats:THREE.Group[]=[];
-  private readonly upperSeats:THREE.Group[]=[];
   private readonly destination:HTMLCanvasElement;
   private readonly destinationTexture:THREE.CanvasTexture;
   private readonly displays:{group:THREE.Group;mark:THREE.Group;canvas:HTMLCanvasElement;texture:THREE.CanvasTexture;key:string}[]=[];
   private target='';
-  private readonly accent:THREE.MeshLambertMaterial;
+  private readonly accent:THREE.MeshStandardMaterial;
   constructor(scene:THREE.Scene,showDisplays=true){
     const box=new THREE.BoxGeometry(1,1,1);
-    const paint=new THREE.MeshLambertMaterial({color:0xe9e5d7}),accent=new THREE.MeshLambertMaterial({color:0x187d91}),dark=new THREE.MeshLambertMaterial({color:0x27343b}),glass=new THREE.MeshBasicMaterial({color:0x8ab2c3,transparent:true,opacity:.18,depthWrite:false}),seat=new THREE.MeshLambertMaterial({color:0x38677e});
+    const paint=paintMaterial(0xe9e5d7),accent=paintMaterial(0x187d91),dark=new THREE.MeshLambertMaterial({color:0x27343b}),glass=new THREE.MeshBasicMaterial({color:0x8ab2c3,transparent:true,opacity:.18,depthWrite:false}),seat=new THREE.MeshStandardMaterial({color:0x527b96,map:realisticTexture('seat'),roughness:.95});
     this.accent=accent;
     const part=(material:THREE.Material,x:number,y:number,z:number,w:number,h:number,l:number)=>{const m=new THREE.Mesh(box,material);m.position.set(x,y,z);m.scale.set(w,h,l);this.body.add(m);return m;};
     part(paint,0,-1.15,0,2.55,.32,12);for(const z of [-2,1,4])part(accent,-.36,0,z,.045,2.2,.045);part(paint,0,1.26,0,2.55,.18,12);
@@ -29,12 +28,24 @@ export class BusModels {
     for(const side of [-1,1]){
       for(let z=-5.4;z<5.7;z+=1.2){if(side===1&&(Math.abs(z+3.8)<.9||Math.abs(z-.4)<.9))continue;part(accent,side*1.24,-.75,z,.08,.75,1.19);part(glass,side*1.24,.22,z,.035,1.15,1.13);part(paint,side*1.24,.95,z,.08,.3,1.19);part(dark,side*1.24,.18,z-.58,.1,1.65,.08);}
       for(const z of [-3,3]){const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.48,.48,.28,16),dark);wheel.rotation.z=Math.PI/2;wheel.position.set(side*1.08,-1.3,z);this.body.add(wheel);if(z===3){const twin=wheel.clone();twin.position.x=side*.80;this.body.add(twin);}}
-      for(let z=-1.9;z<5.3;z+=1.15){part(seat,side*.8,-.72,z,.63,.18,.55);part(seat,side*.8,-.38,z+.25,.63,.68,.12);const passenger=new THREE.Group();passenger.position.set(side*.8,-.1,z);const torso=part(new THREE.MeshLambertMaterial({color:0x456b8a}),0,0,0,.37,.53,.27);const head=part(new THREE.MeshLambertMaterial({color:0xcfa88c}),0,.40,0,.24,.25,.23);passenger.add(torso,head);this.body.add(passenger);this.seats.push(passenger);}
+      for(let z=-1.9;z<5.3;z+=1.15){part(seat,side*.8,-.72,z,.63,.18,.55);part(seat,side*.8,-.38,z+.25,.63,.68,.12);}
       part(new THREE.MeshBasicMaterial({color:0xfff0cc}),side*.95,-.65,-6,.3,.18,.06);part(new THREE.MeshBasicMaterial({color:0xc52c28}),side*.95,-.65,6,.22,.24,.06);
     }
+    const metal=new THREE.MeshStandardMaterial({color:0xd9c463,metalness:.45,roughness:.42});
+    const interior=new THREE.MeshStandardMaterial({color:0x676f72,roughness:.86});
+    // Handrails and raised dash stay outside the passenger aisle.
+    part(interior,0,-.46,-5.43,2.38,.36,.78);part(dark,-.66,-.16,-5.25,.78,.28,.48);
+    part(interior,-.83,-.2,-4.51,.60,.75,.19);part(interior,-.83,-.66,-4.65,.60,.16,.55);
+    for(const side of [-1,1]){
+      part(metal,side*.73,.94,.25,.045,.045,10.6);
+      for(const z of [-2.4,.95,4.35])part(metal,side*.44,-.02,z,.045,2.03,.045);
+      part(dark,side*1.38,.55,-5.38,.22,.38,.16);part(dark,side*1.25,.52,-5.35,.24,.055,.06);
+      part(dark,side*1.27,-.28,5.48,.06,.36,.56);
+    }
+    part(new THREE.MeshBasicMaterial({color:0xecefe9}),0,1.14,0,.20,.045,10.4);
     for(const z of [-3.8,.4])for(const side of [-1,1]){const m=part(glass,1.26,-.1,z+side*.38,.10,2.1,.75);this.doors.push(m);}
     this.destination=document.createElement('canvas');this.destination.width=512;this.destination.height=96;
-    this.destinationTexture=new THREE.CanvasTexture(this.destination);const mat=new THREE.MeshBasicMaterial({map:this.destinationTexture,side:THREE.DoubleSide});
+    this.destinationTexture=new THREE.CanvasTexture(this.destination);this.destinationTexture.colorSpace=THREE.SRGBColorSpace;const mat=new THREE.MeshBasicMaterial({map:this.destinationTexture,side:THREE.DoubleSide});
     for(const [x,y,z,rot,w] of [[0,1.04,-6.02,Math.PI,2.3],[0,1.04,6.02,0,2.3],[1.29,.94,-2,Math.PI/2,1.8]]){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,.28),mat);m.position.set(x,y,z);m.rotation.y=rot;this.body.add(m);}
     for(const child of [...this.body.children])this.lower.add(child);
     this.body.add(this.lower,this.upper);
@@ -46,13 +57,8 @@ export class BusModels {
       for(let z=-5.4;z<5.7;z+=1.2){upperPart(glass,side*1.24,1.18,z,.04,1.08,1.12);upperPart(dark,side*1.24,1.18,z-.58,.08,1.12,.08);}
     }
     for(const z of [-5.95,5.95]){upperPart(paint,0,.48,z,2.55,.28,.1);upperPart(glass,0,1.18,z,2.4,1.08,.04);}
-    const passengerShirt=new THREE.MeshLambertMaterial({color:0x456b8a}),skin=new THREE.MeshLambertMaterial({color:0xcfa88c});
     for(const side of [-1,1])for(let z=-4.5;z<5.4;z+=1.1){
       upperPart(seat,side*.8,.70,z,.63,.18,.55);upperPart(seat,side*.8,1.04,z+.25,.63,.68,.12);
-      const person=new THREE.Group();person.position.set(side*.8,1.04,z);
-      const torso=new THREE.Mesh(box,passengerShirt);torso.scale.set(.37,.53,.27);person.add(torso);
-      const head=new THREE.Mesh(box,skin);head.position.y=.4;head.scale.set(.24,.25,.23);person.add(head);
-      this.upper.add(person);this.upperSeats.push(person);
     }}
     this.upper.visible=false;this.body.visible=false;scene.add(this.body);
     for(let i=0;i<(showDisplays?8:0);i++){
@@ -70,8 +76,6 @@ export class BusModels {
     this.body.visible=!!service;
     if(service){this.accent.color.setHex(service.line==='202'||service.line==='302'?0xa85132:0x187d91);this.body.position.set(p.x,p.y,origin-p.progress);this.body.quaternion.copy(rotation);
       this.doors.forEach((m,i)=>{m.position.z=(i<2?-3.8:.4)+(i%2===0?-1:1)*(.38+.72*service.doorPosition);});
-      this.seats.forEach((m,i)=>m.visible=i<service.riders.length);
-      this.upperSeats.forEach((m,i)=>m.visible=i<Math.max(0,service.riders.length-this.seats.length));
       const target=finished?'Betriebsfahrt':`${service.line} ${service.target}`;
       if(this.target!==target){this.target=target;const c=this.destination.getContext('2d')!;c.fillStyle='#11151b';c.fillRect(0,0,512,96);c.fillStyle='#ffd06a';c.font='bold 54px monospace';c.textBaseline='middle';c.fillText(target,14,48,485);this.destinationTexture.needsUpdate=true;}
     }
@@ -79,7 +83,7 @@ export class BusModels {
   update(service:BusService|CityBusService|undefined,p:BusPose,origin:number,minute:number,rotation:THREE.Quaternion,arrivals:(stop:ReturnType<typeof busStop>)=>TransitArrival[]=()=>[],cityArrivals:(stop:CityBusStop)=>TransitArrival[]=()=>[]):void{
     this.updateBody(service,p,origin,rotation);
     const distance=(s:{x:number;progress:number})=>Math.hypot(s.x-p.x,s.progress-p.progress);
-    const stops=[...ruralRoutes(p.progress-700,p.progress+700).flatMap(r=>[busStop(r,1),busStop(r,-1)]),...cityBusStopsNear(p.progress-700,p.progress+700)].filter(s=>distance(s)<700).sort((a,b)=>distance(a)-distance(b));
+    const stops=[...ruralRoutes(p.progress-700,p.progress+700).flatMap(r=>[busStop(r,1),busStop(r,-1)]),...cityBusStopsNear(p.progress-700,p.progress+700),...suburbanBusStopsNear(p.progress-700,p.progress+700)].filter(s=>distance(s)<700).sort((a,b)=>distance(a)-distance(b));
     this.displays.forEach((d,i)=>{const s=stops[i];d.group.visible=d.mark.visible=!!s;if(!s)return;d.mark.visible=!('cityId' in s);d.mark.position.set(s.x,0,origin-s.progress);d.mark.rotation.y=s.yaw;d.group.position.set(s.curbX,0,origin-s.progress-Math.cos(s.yaw)*6);d.group.rotation.y=s.yaw;
       const pending='cityId' in s?cityArrivals(s):arrivals(s);
       const eta='cityId' in s?(service instanceof CityBusService?service.eta(s,p):undefined):(service instanceof CityBusService?undefined:service?.eta(s,p));

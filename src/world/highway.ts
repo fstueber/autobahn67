@@ -1,9 +1,12 @@
+import type {AdaptiveCitySignals} from '../core/city-signals.ts';
+import { urbanRailLine, urbanRailBoxes, urbanAccess, urbanFloor } from '../core/urban-rail.ts';
+import { stationShops } from '../core/station-hub.ts';
 import { stationRailBoxes } from '../core/station-rail.ts';
 import { stationGroundSurfaces } from '../core/station-walking.ts';
 import { stationGarageHoles } from '../core/city-station.ts';
-import { cityTerminal, citiesNear, cityAt, cityBoxes, cityAvenueHalf, cityFlyover, cityFlyoverMesh, cityFlyoverMarks, cityParking, cityParkingSurfaces, cityParkingRails, cityParkingBays, cityCrosswalks, cityWalkGreen, cityCrossingSignalPhase, cityLamps, cityStreets, citySignalPhase, cityApproachExists, CITY_STOP_LINE, CITY_HALF, CITY_GROUND_HALF, type CityStreet } from '../core/city.ts';
+import { cityExtendedLamps, cityTerminal, citiesNear, cityAt, cityBoxes, cityAvenueHalf, cityFlyover, cityFlyoverMesh, cityFlyoverMarks, cityParking, cityParkingSurfaces, cityParkingRails, cityParkingBays, cityCrosswalks, cityWalkGreen, cityCrossingSignalPhase, cityLamps, cityStreets, citySignalPhase, citySignalOffset, cityApproachExists, CITY_STOP_LINE, CITY_HALF, CITY_GROUND_HALF, type CityStreet } from '../core/city.ts';
 import { cityStation, cityStationBoxes, cityStationGarageSurfaces, cityStationGarageRails, cityStationPair, stationLift, CITY_STATION_PLATFORM_HEIGHT, stationTrackProgresses, stationPlatformBands } from '../core/city-station.ts';
-import { cityBusStopsNear } from '../core/city-transit.ts';
+import { cityBusStopsNear, suburbanBusStopsNear } from '../core/city-transit.ts';
 import { addGarageExitModels } from '../rendering/garage-exit-models.ts';
 import { garageExitHoles, garageExitOpening, garageExitRampBand } from '../core/garage-exit.ts';
 import { groundRectangles } from '../core/terrain-holes.ts';
@@ -28,24 +31,26 @@ import { guardrailSpans, GUARDRAIL_BOTTOM, GUARDRAIL_TOP, ROAD_SAMPLE as SAMPLE,
 import { networkSigns, outerRailOffset, serviceSection, servicePavedRight, separatedAt, oppositeServiceSection, oppositeServicePavedLeft, oppositeSeparatedAt, oppositeOuterRailOffset, oppositeNetworkSigns } from '../core/road-network.ts';
 import type { SignKind } from '../core/scenery.ts';
 import { signTexture, surfaceTexture, villageLabel, regulationTexture, destinationTexture } from '../rendering/environment.ts';
+import { realisticTexture,roadNormal } from '../rendering/realistic-materials.ts';
+import {addDetailedBuildings,addRoadDetails,setFacadeDaylight,type StreetsideDetail} from '../rendering/city-detail.ts';
 const grass = new THREE.MeshLambertMaterial({ color: 0xffffff });
 const verge = new THREE.MeshLambertMaterial({ color: 0x7c8b68 });
-const asphalt = new THREE.MeshPhongMaterial({ color: 0xb4b4b4, specular: 0x000000, shininess: 18 });
-const dryAsphalt = new THREE.MeshPhongMaterial({ color:0xb4b4b4,specular:0x000000,shininess:18 });
-const dryShoulder = new THREE.MeshPhongMaterial({ color:0xd1d1d1,specular:0x000000,shininess:18 });
-const shoulder = new THREE.MeshPhongMaterial({ color: 0xd1d1d1, specular: 0x000000, shininess: 18 });
+const asphalt = new THREE.MeshStandardMaterial({color:0xb4b4b4,roughness:.96,metalness:.02,envMapIntensity:.20});
+const dryAsphalt = new THREE.MeshStandardMaterial({color:0xb4b4b4,roughness:.96,metalness:.02,envMapIntensity:.20});
+const dryShoulder = new THREE.MeshStandardMaterial({color:0xd1d1d1,roughness:.96,metalness:.02,envMapIntensity:.20});
+const shoulder = new THREE.MeshStandardMaterial({color:0xd1d1d1,roughness:.96,metalness:.02,envMapIntensity:.20});
 const white = new THREE.MeshBasicMaterial({ color: 0xe9ece6, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
 const rail = new THREE.MeshLambertMaterial({ color: 0xb0b9bb, side: THREE.DoubleSide });
 const trunk = new THREE.MeshLambertMaterial({ color: 0x79583d });
 const leaf = new THREE.MeshLambertMaterial({ color: 0xffffff });
 const trunkGeometry = new THREE.CylinderGeometry(0.14, 0.22, 2.6, 5);
-const leafGeometry = new THREE.ConeGeometry(1.6, 4.5, 7);
+const leafGeometry = new THREE.ConeGeometry(1.6, 4.5, 12);
 const postGeometry = new THREE.BoxGeometry(0.13, 0.85, 0.13);
 const postMaterial = new THREE.MeshLambertMaterial({ color: 0x7e8c90 });
 const hillGeometry = new THREE.SphereGeometry(1, 12, 7);
 const hillMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff });
 const bridgeConcrete = new THREE.MeshLambertMaterial({color:0x9ca5a7});
-const bridgeDeckMaterial = new THREE.MeshPhongMaterial({color:0x65696b,specular:0x101010,shininess:8});
+const bridgeDeckMaterial = new THREE.MeshStandardMaterial({color:0x65696b,roughness:.96,metalness:.02,envMapIntensity:.20});
 const fieldMaterial = new THREE.MeshLambertMaterial({color:0xa5a15e});
 const pavementMaterial = new THREE.MeshLambertMaterial({color:0xb9b7ad});
 const villageBox = new THREE.BoxGeometry(1,1,1);
@@ -62,7 +67,7 @@ const cameraBodyMaterial = new THREE.MeshLambertMaterial({color:0x9ba4a8});
 const cameraLensMaterial = new THREE.MeshBasicMaterial({color:0x26333a});
 const signalOff = new THREE.MeshLambertMaterial({color:0x252b26});
 const dummy = new THREE.Object3D();
-const crownGeometry = new THREE.IcosahedronGeometry(1, 1);
+const crownGeometry = new THREE.IcosahedronGeometry(1, 2);
 const delineatorGeometry = new THREE.BoxGeometry(0.13, 1, 0.18);
 const reflectorGeometry = new THREE.BoxGeometry(0.135, 0.24, 0.185);
 const delineatorMaterial = new THREE.MeshLambertMaterial({ color: 0xe9e8df });
@@ -130,6 +135,7 @@ class Strip {
     geometry.setIndex(this.indices); geometry.computeVertexNormals();
     const mesh = new THREE.Mesh(geometry, material);
     mesh.userData.ownsGeometry = true;
+    mesh.receiveShadow = true;
     return mesh;
   }
 }
@@ -152,26 +158,35 @@ function addCityDistricts(group:THREE.Group,start:number,end:number):void {
     const terminal=cityTerminal(c);
     add(roads,terminal.left,terminal.right,terminal.from,terminal.to,.034);
     add(walks,terminal.right,terminal.platform+4,terminal.from,terminal.to,.009);
-    const signals:{x:number;p:number;yaw:number;axis:CityStreet['axis']}[]=[];
+    const signals:{x:number;p:number;yaw:number;axis:CityStreet['axis'];offset:number}[]=[];
+    const roadside:StreetsideDetail[]=[];
     for(const street of cityStreets(c)){
       const xAxis=street.axis==='x',f=street.fixed,H=CITY_HALF;
+      if(xAxis&&(f+24<start||f-24>=end))continue;
       if(xAxis){
         add(roads,street.from,street.to,f-H,f+H,.033);
         if(f===c.progress){
           for(let x=street.from;x<street.to;x+=1){const q=Math.min(x+1,street.to),w=Math.min(cityAvenueHalf(c,x),cityAvenueHalf(c,q));
             for(const d of [-1,1]){
               if(w>H+.001)add(roads,x,q,Math.min(f+d*H,f+d*w),Math.max(f+d*H,f+d*w),.033);
-              add(walks,x,q,f+d*(w+1.5)-1.4,f+d*(w+1.5)+1.4,.009);
+              add(walks,x,q,f+d*(w+1.5)-1.4,f+d*(w+1.5)+1.4,.029);
               if(w>H+.15)add(marks,x,q,f+d*(w-.2)-.06,f+d*(w-.2)+.06,.046);
             }
           }
-        }else for(const d of [-1,1])add(walks,street.from,street.to,f+d*6.5-1.4,f+d*6.5+1.4,.009);
+        }else for(const d of [-1,1])add(walks,street.from,street.to,f+d*6.5-1.4,f+d*6.5+1.4,.029);
       }else{
         add(roads,f-H,f+H,street.from,street.to,.034);
-        for(const d of [-1,1])add(walks,f+d*6.5-1.4,f+d*6.5+1.4,street.from,street.to,.009);
+        for(const d of [-1,1])add(walks,f+d*6.5-1.4,f+d*6.5+1.4,street.from,street.to,.029);
+      }
+      // Kerbs and drainage grates remain outside junctions and pedestrian crossings.
+      for(let t=street.from+18;t<street.to-12;t+=35){
+        if(street.crossings.some(k=>Math.abs(k-t)<15))continue;
+        const x=xAxis?t:f,p=xAxis?f:t;if(p<start||p>=end)continue;
+        const edge=xAxis&&f===c.progress?cityAvenueHalf(c,t):H;
+        for(const side of [-1,1])roadside.push({x,progress:p,axis:street.axis,side,edge});
       }
       // Do not paint lane lines through the intersections.
-      for(let t=street.from;t<street.to;t+=2){
+      for(let t=xAxis?street.from:street.from+Math.max(0,Math.floor((start-street.from-2)/2))*2;t<Math.min(street.to,xAxis?street.to:end+2);t+=2){
         const q=Math.min(t+2,street.to);if(street.crossings.some(k=>Math.abs(k-(t+q)/2)<H+3))continue;
         for(const e of [-H+.3,H-.3,0]){
           const central=xAxis&&f===c.progress;
@@ -204,22 +219,23 @@ function addCityDistricts(group:THREE.Group,start:number,end:number):void {
           }
         }
         if(p<start||p>=end)continue;
-        signals.push({x,p,yaw:xAxis?-d*Math.PI/2:d===1?0:Math.PI,axis:street.axis});
+        signals.push({x,p,yaw:xAxis?-d*Math.PI/2:d===1?0:Math.PI,axis:street.axis,offset:citySignalOffset(c.id,xAxis?cross:f,xAxis?f:cross)});
       }
     }
+    addRoadDetails(group,roadside,start);
     // Batch the signal housings and lights by phase rather than one draw call
     // per lamp. The same signal materials are switched by the simulation clock.
     if(signals.length){
       const poles=new THREE.InstancedMesh(signPoleGeometry,postMaterial,signals.length),housings=new THREE.InstancedMesh(villageBox,lightCase,signals.length);
       signals.forEach((s,i)=>{instance(poles,i,s.x,1.75,start-s.p,1,1,1);instance(housings,i,s.x,3.05,start-s.p,.48,1.12,.28,s.yaw);});group.add(poles,housings);
-      for(const axis of ['x','progress'] as const){
-        const positions=signals.filter(s=>s.axis===axis);if(!positions.length)continue;
+      for(const axis of ['x','progress'] as const)for(const offset of [0,4,8,12,16]){
+        const positions=signals.filter(s=>s.axis===axis&&s.offset===offset);if(!positions.length)continue;
         const lamps=signalOn.map((mat,i)=>{
           const batch=new THREE.InstancedMesh(signalLampGeometry,mat,positions.length);
           positions.forEach((s,j)=>instance(batch,j,s.x+Math.sin(s.yaw)*.17,3.4-i*.35,start-s.p+Math.cos(s.yaw)*.17,1,1,1));
           group.add(batch);return batch;
         });
-        (group.userData.citySignals??=[]).push({id:c.id,axis,lamps});
+        (group.userData.citySignals??=[]).push({id:c.id,axis,offset,lamps});
       }
     }
     const parking=cityParking(c);add(roads,parking.left,parking.right,parking.from,parking.to,.032);
@@ -270,6 +286,9 @@ function addCityDistricts(group:THREE.Group,start:number,end:number):void {
       }
       sign('Weststadt ↔ Oststadt',m,station.trackProgress+10.5,11,22,1.2);
       for(let l=0;l<=5;l++)sign(l?`B${l}  ·  LIFT ↑ HBF`:'LIFT  ·  B1 – B5',lift.x,lift.progress+.98,-3.8*l+2.55,5,.9);
+      for(const shop of stationShops(station))sign(shop.name,shop.x,shop.progress,2.8,5.4,.65,Math.PI);
+      sign('TAXI / BUS / ZOB',station.right-10,station.hallTo+7,2.9,10,.75);
+      sign('BUS 301 / 302',station.right+.9,station.trackProgress,2.6,4,.65,Math.PI/2);
       sign('P  ·  HBF TIEFGARAGE', (station.accessLeft+station.accessRight)/2,station.accessFrom+.5,3.1,9,1.1);
       sign('HBF  P  ↗',station.accessLeft-9,station.accessFrom+2,2.4,3.5,.75,-Math.PI/2);
       sign('HBF  P  ↖',station.accessRight+9,station.accessFrom+2,2.4,3.5,.75,Math.PI/2);
@@ -286,6 +305,20 @@ function addCityDistricts(group:THREE.Group,start:number,end:number):void {
         const count=Math.floor((x1-x0)/1.5),sleepers=new THREE.InstancedMesh(villageBox,lightCase,count*tracks.length);
         for(let i=0;i<count;i++)tracks.forEach((center,j)=>instance(sleepers,i*tracks.length+j,x0+i*1.5+.75,CITY_STATION_PLATFORM_HEIGHT+.022,start-center,.22,.04,2.5));group.add(sleepers);        
                 
+      }
+    }
+    for(const kind of ['tram','metro'] as const){
+      const line=urbanRailLine(c,kind);if(line.progress<start||line.progress>=end)continue;
+      const boxes=urbanRailBoxes(c,kind);
+      for(const color of new Set(boxes.map(b=>b.color))){
+        const parts=boxes.filter(b=>b.color===color),mat=color===0xe7f9ff?new THREE.MeshBasicMaterial({color}):new THREE.MeshLambertMaterial({color});
+        const mesh=new THREE.InstancedMesh(villageBox,mat,parts.length);parts.forEach((b,i)=>instance(mesh,i,b.x,b.y,start-b.progress,b.width,b.height,b.length));mesh.userData.ownsMaterial=true;group.add(mesh);
+      }
+      for(const [i,stop] of line.stops.entries()){
+        const a=urbanAccess(line,i),canvas=document.createElement('canvas');canvas.width=768;canvas.height=128;
+        const ctx=canvas.getContext('2d')!;ctx.fillStyle=kind==='tram'?'#9a641d':'#164e83';ctx.fillRect(0,0,768,128);ctx.font='bold 45px sans-serif';ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(`${kind==='tram'?'T':'U'}${c.side===1?1:2} · ${stop.name}`,384,80,738);
+        const texture=new THREE.CanvasTexture(canvas),mat=new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide}),geom=new THREE.PlaneGeometry(7,.85);
+        for(const y of [2.4,urbanFloor(line)+2.5]){const mesh=new THREE.Mesh(geom,mat);mesh.position.set(a.x,y,start-(line.progress+5.25));mesh.rotation.y=Math.PI;group.add(mesh);if(y===2.4){mesh.userData.ownsGeometry=true;mesh.userData.ownsMaterial=true;}}
       }
     }
     for(const crossing of cityCrosswalks(c)){
@@ -307,7 +340,7 @@ function addCityDistricts(group:THREE.Group,start:number,end:number):void {
         (group.userData.cityWalkSignals??=[]).push({id:c.id,lamp});
       }
     }
-    const lamps=cityLamps(c).filter(l=>l.progress>=start&&l.progress<end);
+    const lamps=cityExtendedLamps(c).filter(l=>l.progress>=start&&l.progress<end);
     if(lamps.length){const poles=new THREE.InstancedMesh(villageBox,postMaterial,lamps.length),heads=new THREE.InstancedMesh(villageBox,cityLampMaterial,lamps.length);
       lamps.forEach((l,i)=>{instance(poles,i,l.x,3.8,start-l.progress,.17,7.6,.17);instance(heads,i,l.x,7.65,start-l.progress,.55,.18,.75);});group.add(poles,heads);}
     const signP=c.progress-c.side*7.7,signX=(c.side===1?c.columns[0]:c.columns.at(-1)!)-c.side*16;
@@ -316,10 +349,10 @@ function addCityDistricts(group:THREE.Group,start:number,end:number):void {
       const pole=new THREE.Mesh(signPoleGeometry,postMaterial);pole.scale.y=.72;pole.position.y=1.26;model.add(pole);
       const board=new THREE.Mesh(regulationGeometry,cityLimitMaterial);board.position.set(0,2.55,.1);model.add(board);group.add(model);
     }
-    for(const stop of cityBusStopsNear(start-24,end+24).filter(s=>s.cityId===c.id&&s.side===c.side)){
+    for(const stop of [...cityBusStopsNear(start-24,end+24),...suburbanBusStopsNear(start-24,end+24)].filter(s=>s.cityId===c.id&&s.side===c.side)){
       for(const x of [stop.x-1.55,stop.x+1.55])add(marks,x-.06,x+.06,stop.progress-7.5,stop.progress+7.5,.048);
       for(const p of [stop.progress-7.5,stop.progress+7.5])add(marks,stop.x-1.55,stop.x+1.55,p-.06,p+.06,.048);
-      const platform=stop.id.endsWith(':0')||stop.id.endsWith(':1');
+      const platform=stop.id.startsWith('city-bus:')&&(stop.id.endsWith(':0')||stop.id.endsWith(':1'));
       if(platform){const a=stop.curbX+stop.direction*.4,b=stop.curbX+stop.direction*4.4;add(walks,Math.min(a,b),Math.max(a,b),stop.progress-24,stop.progress+24,.012);}
       if(stop.progress<start||stop.progress>=end)continue;
       const model=new THREE.Group();model.position.set(stop.curbX,0,start-stop.progress);model.rotation.y=stop.yaw;
@@ -332,10 +365,17 @@ function addCityDistricts(group:THREE.Group,start:number,end:number):void {
       group.add(model);
     }
     const boxes=cityBoxes(c).filter(b=>b.progress>=start&&b.progress<end);
-    for(const tower of [true,false]){
-      const parts=boxes.filter(b=>b.id.includes(':tower:')===tower);if(!parts.length)continue;
-      const models=new THREE.InstancedMesh(villageBox,tower?cityTowerMaterial:villageMaterial,parts.length);
-      parts.forEach((b,i)=>{instance(models,i,b.x,b.y,start-b.progress,b.width,b.height,b.length);models.setColorAt(i,new THREE.Color(b.color));});group.add(models);
+    for(const b of boxes.filter(b=>/:(mall|hotel):extended:.*:canopy$/.test(b.id))){
+      const canvas=document.createElement('canvas');canvas.width=512;canvas.height=96;const ctx=canvas.getContext('2d')!;
+      ctx.fillStyle='#15364b';ctx.fillRect(0,0,512,96);ctx.font='bold 54px sans-serif';ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(b.id.includes(':mall:')?'CITY MALL · CAFÉ':'GRAND CITY HOTEL',256,65,485);
+      const material=new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(canvas),side:THREE.DoubleSide}),geometry=new THREE.PlaneGeometry(12,1),mesh=new THREE.Mesh(geometry,material);
+      mesh.position.set(b.x,3.6,start-b.progress+2.01);mesh.userData.ownsGeometry=true;mesh.userData.ownsMaterial=true;group.add(mesh);
+    }
+    const architectural=boxes.filter(b=>b.id.includes(':tower:')||/:(hotel|mall):.*:upper$/.test(b.id));
+    addDetailedBuildings(group,architectural,start);
+    const parts=boxes.filter(b=>!architectural.includes(b));if(parts.length){
+      const models=new THREE.InstancedMesh(villageBox,villageMaterial,parts.length);
+      parts.forEach((b,i)=>{instance(models,i,b.x,b.y,start-b.progress,b.width,b.height,b.length);models.setColorAt(i,new THREE.Color(b.color));});models.castShadow=true;models.receiveShadow=true;group.add(models);
     }
   }
   group.add(walks.mesh(pavementMaterial),roads.mesh(asphalt),marks.mesh(white));
@@ -352,12 +392,13 @@ export class Highway {
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     this.villageLabels={bakery:new THREE.MeshBasicMaterial({map:villageLabel('bakery')}),bus:new THREE.MeshBasicMaterial({map:villageLabel('bus'),transparent:true}),yield:new THREE.MeshBasicMaterial({map:villageLabel('yield'),transparent:true}),'no-entry':new THREE.MeshBasicMaterial({map:villageLabel('no-entry'),transparent:true})};
-    grass.map = surfaceTexture('grass');
+    grass.map = realisticTexture('grass');
+    pavementMaterial.map = realisticTexture('pavers');
+    for(const material of [asphalt,shoulder,dryAsphalt,dryShoulder,bridgeDeckMaterial]){material.map=realisticTexture('asphalt');material.normalMap=roadNormal();material.normalScale.set(.38,.38);material.needsUpdate=true;}
     cityTowerMaterial.map ??= cityFacadeTexture();
     cityTowerMaterial.emissiveMap ??= cityWindowLights();
     cityLimitMaterial.map ??= regulationTexture(50);
     cityBusSignMaterial.map ??= villageLabel('bus');
-    asphalt.map = shoulder.map = dryAsphalt.map = dryShoulder.map = surfaceTexture('asphalt');
     this.signs = {
       direction: new THREE.MeshBasicMaterial({ map: signTexture('direction') }),
       motorway: new THREE.MeshBasicMaterial({ map: signTexture('motorway') }),
@@ -375,16 +416,16 @@ export class Highway {
     };
   }
   setWeather(profile: WeatherProfile, light = Number(!profile.night)): void {
-    cityTowerMaterial.emissiveIntensity=(1-light)*.85;
+    cityTowerMaterial.emissiveIntensity=(1-light)*.85;setFacadeDaylight(light);
     cityLampMaterial.color.setHex(mixColor(0xffdf9a,0x8e8d86,light));
     asphalt.color.setHex(profile.roadColor); bridgeDeckMaterial.color.setHex(profile.roadColor); shoulder.color.setHex(profile.shoulderColor);
-    const specular = mixColor(0x000000, 0x565c65, profile.wetness);
-    asphalt.specular.setHex(specular); bridgeDeckMaterial.specular.setHex(specular); shoulder.specular.setHex(specular);
-    asphalt.shininess = shoulder.shininess = 18 + 30 * profile.wetness;
+    for(const material of [asphalt,shoulder,bridgeDeckMaterial]){material.roughness=.96-.71*profile.wetness;material.envMapIntensity=.2+.48*profile.wetness;material.normalScale.setScalar(.38-.22*profile.wetness);}
     white.color.setHex(profile.markingColor);
+    const winter=profile.season==='winter';grass.map=realisticTexture(winter?'snow':'grass');grass.color.setHex(profile.season==='autumn'?0xd8bc80:0xffffff);
+    leaf.color.setHex(winter?0x9ca99e:profile.season==='autumn'?0xeac078:0xffffff);hillMaterial.color.setHex(winter?0xe1e7e9:0xffffff);
     for (const sign of [...Object.values(this.signs), ...this.regulationMaterials.values(), ...this.destinationMaterials.values()]) sign.color.setHex(mixColor(0xa4a9b4, 0xffffff, light));
   }
-  update(progress: number, origin: number, time = 0,direction:1|-1=1): void {
+  update(progress: number, origin: number, time = 0,direction:1|-1=1,adaptive?:AdaptiveCitySignals): void {
     const {first,last}=roadChunkWindow(progress,direction);
     for (const [index, group] of this.chunks) {
       if (index < first || index > last) {
@@ -407,9 +448,9 @@ export class Highway {
       for(const signal of crossings??[]){const phase=cityCrossingSignalPhase(time,signal.id);signal.lamps.forEach((lamp,i)=>lamp.material=(i===0&&(phase==='red'||phase==='red-amber')||i===1&&(phase==='amber'||phase==='red-amber')||i===2&&phase==='green')?signalOn[i]:signalOff);}
       const walkers=group.userData.cityWalkSignals as {id:number;lamp:THREE.Mesh}[]|undefined;
       for(const signal of walkers??[])signal.lamp.material=cityWalkGreen(time,signal.id)?cityWalkGreenMat:cityWalkRed;
-      const citySignals=group.userData.citySignals as {id:number;axis:CityStreet['axis'];lamps:THREE.Mesh[]}[]|undefined;
+      const citySignals=group.userData.citySignals as {id:number;axis:CityStreet['axis'];offset:number;lamps:THREE.Mesh[]}[]|undefined;
       for(const signal of citySignals??[]){
-        const phase=citySignalPhase(time,signal.id,signal.axis);
+        const phase=adaptive?.phase(time,signal.id,signal.axis,signal.offset)??citySignalPhase(time,signal.id,signal.axis,signal.offset);
         signal.lamps.forEach((lamp,i)=>{lamp.material=(i===0&&(phase==='red'||phase==='red-amber')||i===1&&(phase==='amber'||phase==='red-amber')||i===2&&phase==='green')?signalOn[i]:signalOff;});
       }
     }
@@ -806,7 +847,7 @@ export class Highway {
     const trunks = new THREE.InstancedMesh(trunkGeometry, trunk, count);
     const conifers = new THREE.InstancedMesh(leafGeometry, leaf, count / 2);
     const upperConifers = new THREE.InstancedMesh(leafGeometry, leaf, count / 2);
-    const crowns = new THREE.InstancedMesh(crownGeometry, leaf, count / 2);
+    const crowns = new THREE.InstancedMesh(crownGeometry, leaf, count / 2 * 4);
     const shadows = new THREE.InstancedMesh(shadowGeometry, shadowMaterial, count);
     const palette = [0x355e36, 0x456f3a, 0x577e43, 0x2e5942];
     for (let i = 0; i < count; i++) {
@@ -841,8 +882,12 @@ export class Highway {
         conifers.setColorAt(i / 2, color); upperConifers.setColorAt(i / 2, color.clone().multiplyScalar(1.13));
       } else {
         const j = (i - 1) / 2;
-        instance(crowns, j, x, 3.5 * scale, start - s, 2.1 * scale, 2.3 * scale, 1.9 * scale, angle);
-        crowns.setColorAt(j, color);
+        instance(crowns, j*4, x, 3.7 * scale, start - s, 1.65 * scale, 2.1 * scale, 1.5 * scale, angle);
+        crowns.setColorAt(j*4, color);
+        for(let l=0;l<3;l++){const a=angle+l*Math.PI*2/3;
+          instance(crowns,j*4+l+1,x+Math.cos(a)*1.05*scale,(3.65+l*.19)*scale,start-s+Math.sin(a)*.95*scale,1.35*scale,1.45*scale,1.25*scale,a);
+          crowns.setColorAt(j*4+l+1,color.clone().multiplyScalar(.95+l*.085));
+        }
       }
       instance(shadows, i, x + scale * 1.3, -0.012, start - s - scale * 1.2, scale * 2.5, 1, scale * 2.0);
     }

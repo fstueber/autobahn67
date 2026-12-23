@@ -1,4 +1,5 @@
-import { cityAvenueHalf, citySpeedZone, citiesNear, cityCrosswalks, cityCrossingSignalPhase, cityFlyoverAt, cityParkingAt, cityStreets, citySignalPhase, cityApproachExists, CITY_HALF, CITY_STOP_LINE } from './city.ts';
+import type {AdaptiveCitySignals} from './city-signals.ts';
+import { cityAvenueHalf, citySpeedZone, citiesNear, cityCrosswalks, cityCrossingSignalPhase, cityFlyoverAt, cityParkingAt, cityStreets, citySignalPhase, citySignalOffset, cityApproachExists, CITY_HALF, CITY_STOP_LINE } from './city.ts';
 import { cityStationGarageAt } from './city-station.ts';
 import { roadCenter, roadSlope } from './driving.ts';
 import { garageExitAtOffset } from './garage-exit.ts';
@@ -124,7 +125,7 @@ const isRed=(phase:SignalPhase)=>phase==='red'||phase==='red-amber';
 
 /** Detect directed crossings of checkpoints, not occupancy of a detection zone.
  * Samples use chassis centre and simulation time. Recovery/teleports are excluded. */
-export function detectOffences(a:DrivingSample,b:DrivingSample):DrivingOffence[] {
+export function detectOffences(a:DrivingSample,b:DrivingSample,signals?:AdaptiveCitySignals):DrivingOffence[] {
   if (![a.progress,a.offset,a.speed,a.time,b.progress,b.offset,b.speed,b.time].every(Number.isFinite) ||
       a.speed<0 || b.speed<0 || b.time<=a.time || b.time-a.time>.1 || Math.hypot(b.progress-a.progress,b.offset-a.offset)>8) return [];
   if(roadSurface(a.progress,a.offset,a.height)==='garage'||roadSurface(b.progress,b.offset,b.height)==='garage')return [];
@@ -166,7 +167,7 @@ export function detectOffences(a:DrivingSample,b:DrivingSample):DrivingOffence[]
       const t=crossing(xAxis?xa:a.progress,xAxis?xb:b.progress,line,d);if(t===undefined)continue;
       const across=(xAxis?interpolate(a.progress,b.progress,t):interpolate(xa,xb,t))-street.fixed;
       const lane=across*(xAxis?-d:d);if(lane<0||lane>(xAxis&&street.fixed===c.progress?cityAvenueHalf(c,line):CITY_HALF))continue;
-      const s=at(t);if(isRed(citySignalPhase(s.time,c.id,street.axis)))result.push({kind:'red-light',checkpoint:`city:${c.id}:${c.side}:${street.axis}:${street.fixed}:${cross}:${d}`,progress:s.progress,time:s.time,speed:s.speed});
+      const s=at(t);if(isRed((signals?.phase(s.time,c.id,street.axis,citySignalOffset(c.id,xAxis?cross:street.fixed,xAxis?street.fixed:cross))??citySignalPhase(s.time,c.id,street.axis,citySignalOffset(c.id,xAxis?cross:street.fixed,xAxis?street.fixed:cross)))))result.push({kind:'red-light',checkpoint:`city:${c.id}:${c.side}:${street.axis}:${street.fixed}:${cross}:${d}`,progress:s.progress,time:s.time,speed:s.speed});
     }
     for(const c of citiesNear(from-8,to+8))for(const w of cityCrosswalks(c))for(const d of [-1,1] as const){
       const t=crossing(a.progress,b.progress,w.progress-d*6.5,d);if(t===undefined)continue;

@@ -49,7 +49,7 @@ export function destinationSigns(from:number,to:number):DestinationSign[] {
 /** Schematic coordinates: distance longitudinally is scaled; lateral distance
  * is exaggerated for readability. The marker uses the very same transform. */
 export function mapPoint(r:RuralRoute,p:number,offset:number):readonly [number,number] {
-  return [26+Math.max(0,Math.min(1,(p-r.exit+250)/(r.merge-r.exit+500)))*308,52+Math.max(-760,Math.min(760,offset))*.12];
+  return [26+Math.max(0,Math.min(1,(p-r.exit+250)/(r.merge-r.exit+500)))*308,52+Math.max(-2350,Math.min(2350,offset))*.04];
 }
 export function mapPath(r:RuralRoute,road:'motorway'|'opposite'|'main'|'scenic'|'west'|'east-entry'|'bridge'|'west-country'|'east-country'|'crossroad'|'east-through'|'garage-exit'|'outer-west'|'outer-east'|'west-return'|'city'):string {
   const j=interchange(r);

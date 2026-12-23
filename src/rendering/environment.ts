@@ -99,10 +99,11 @@ export function villageLabel(kind:'bakery'|'bus'|'yield'|'no-entry'):THREE.Canva
 export function createSky(): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { night: { value: 0 }, twilight: { value: 0 }, sunGlow: { value: 1 }, sunDirection: { value: new THREE.Vector3(-.45,.65,.5) }, moonDirection: { value: new THREE.Vector3(.38,.52,-.76) }, rain: { value: 0 }, horizon: { value: new THREE.Color(0xc2d7df) } },
+    uniforms: { clock:{value:0}, night: { value: 0 }, twilight: { value: 0 }, sunGlow: { value: 1 }, sunDirection: { value: new THREE.Vector3(-.45,.65,.5) }, moonDirection: { value: new THREE.Vector3(.38,.52,-.76) }, rain: { value: 0 }, horizon: { value: new THREE.Color(0xc2d7df) } },
     vertexShader: `varying vec3 vDirection;
       void main(){ vDirection = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `varying vec3 vDirection;
+      uniform float clock;
       uniform float night;
       uniform float rain;
       uniform float twilight;
@@ -116,10 +117,11 @@ export function createSky(): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMateri
       void main(){
         vec3 d=normalize(vDirection); float h=max(d.y,0.0);
         vec3 sky=mix(vec3(0.61,0.76,0.83),vec3(0.17,0.43,0.70),pow(h,0.65));
-        vec2 p=d.xz/max(0.16,h)*2.0;
-        float n=noise(p)*0.58+noise(p*2.1)*0.28+noise(p*4.3)*0.14;
+        vec2 p=d.xz/max(0.16,h)*2.0+vec2(clock*.002,clock*.0007);
+        float n=noise(p)*0.54+noise(p*2.1)*0.26+noise(p*4.3)*0.13+noise(p*9.1)*0.07;
         float cloud=smoothstep(0.58,0.79,n)*smoothstep(0.06,0.22,h);
-        sky=mix(sky,vec3(0.96,0.97,0.94),cloud*0.8);
+        vec3 cloudTint=mix(vec3(.62,.68,.72),vec3(.98,.97,.94),smoothstep(.48,.78,n));
+        sky=mix(sky,cloudTint,cloud*.86);
         float sun=max(dot(d,normalize(sunDirection)),0.0);
         sky+=(vec3(0.35,0.25,0.13)*pow(sun,24.0)+vec3(0.7,0.56,0.32)*smoothstep(0.9992,0.9998,sun))*sunGlow;
         vec3 overcast=mix(vec3(0.30,0.36,0.42),vec3(0.18,0.23,0.30),h);

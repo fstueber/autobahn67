@@ -51,6 +51,14 @@ export class BusService {
   constructor(first=0,line=BUS_LINE,riderPrefix="player") {
     this.first=first;this.line=line;this.riderPrefix=riderPrefix;this.stops=lineStops(first);this.prepare();
   }
+  resumeProgress(s:{index:number;elapsed:number;completed:number;transported:number;onTime:number;missed:number;delay:number;direction:1|-1;tripStart:number;scheduled:number;sequence:number;riders:Rider[]}){
+    this.direction=s.direction;this.stops=lineStops(this.first,this.direction);
+    this.index=Math.min(s.index,this.stops.length-1);this.elapsed=s.elapsed;this.tripStart=s.tripStart;
+    this.completed=s.completed;this.transported=s.transported;this.onTime=s.onTime;this.missed=s.missed;this.delay=s.delay;
+    this.riders.splice(0,this.riders.length,...s.riders.filter(r=>r.destination<this.stops.length).slice(0,this.capacity));
+    this.serial=this.transported+100;this.prepare();
+  }
+  saveProgress(){return {index:this.index,elapsed:this.elapsed,completed:this.completed,transported:this.transported,onTime:this.onTime,missed:this.missed,delay:this.delay,direction:this.direction,tripStart:this.tripStart,scheduled:this.scheduled,sequence:0,riders:this.riders.map(r=>({...r})),region:this.first};}
   private prepare():void {
     this.served=false;this.dwell=0;this.queue=[];
     if(this.index===this.stops.length-1)return;
@@ -109,7 +117,7 @@ export class BusService {
     if(this.transfer){const t=this.transfer;const a=point(t.rider,0),f=Math.min(1,t.elapsed/TRANSFER_SECONDS),k=t.boarding?f:1-f;
       // Front door, right side, approximately 3.8 m ahead of chassis centre.
       const x=p.x+1.35*Math.cos(p.yaw)-3.8*Math.sin(p.yaw), progress=p.progress+1.35*Math.sin(p.yaw)+3.8*Math.cos(p.yaw);
-      result.push({...a,x:a.x+(x-a.x)*Math.max(0,2*k-1),progress:a.progress+(progress-a.progress)*Math.min(1,2*k),yaw:Math.atan2(a.x-x,a.progress-progress)+(t.boarding?0:Math.PI),moving:true,stride:t.elapsed*1.5});
+      result.push({...a,x:a.x+(x-a.x)*Math.max(0,2*k-1),progress:a.progress+(progress-a.progress)*Math.min(1,2*k),yaw:Math.atan2(a.x-x,a.progress-progress)+(t.boarding?0:Math.PI),moving:true,boarding:true,y:Math.max(0,p.y-1)*Math.max(0,2*k-1),stride:t.elapsed*1.5});
     }
     return result;
   }

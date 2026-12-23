@@ -1,5 +1,6 @@
+import { stationHubBoxes } from './station-hub.ts';
 import type { RuralBox } from './rural-road.ts';
-import { city, cityAt, cityBounds, citiesNear, type City } from './city.ts';
+import { city, cityAt, cityBounds, citiesNear, cityRegionName, type City } from './city.ts';
 
 export const CITY_STATION_PLATFORM_HEIGHT = 8;
 export const STATION_BRIDGE_HEIGHT = 12.4;
@@ -49,7 +50,7 @@ export function cityStation(c:City):CityStation {
   const garageFrom = hallFrom+6, garageTo = hallTo+28;
   const accessLeft = (left+right)/2-4.4, accessRight = (left+right)/2+4.4;
   return {
-    cityId:c.id,side:c.side,name:c.side===1?'Oststadt Hbf':'Weststadt Hbf',left,right,hallFrom,hallTo,trackProgress,
+    cityId:c.id,side:c.side,name:cityRegionName(c.id,c.side)+' Hbf',left,right,hallFrom,hallTo,trackProgress,
     platformFrom:trackProgress-27,platformTo:trackProgress+14,trackLeft:left-18,trackRight:right+18,
     accessLeft,accessRight,accessFrom:c.rows[0]+5,accessTo:garageFrom,
     garageLeft,garageRight,garageFrom,garageTo,
@@ -183,7 +184,7 @@ export function cityStationBoxes(c:City):RuralBox[] {
   const lift=stationLift(s);add('lift-panel',lift.x,lift.progress+1.1,1.2,2,2.4,.16,0x456779);
   // Platform edge barrier keeps walking passengers away from the track.
   // The walking surface ends at the platform edge; no barrier in the track bed.
-  return out;
+  return [...out,...stationHubBoxes(s)];
 }
 export function stationSurfaceMesh(s:StationSurface,origin:number,depth=.28){
   const vertices:number[]=[];

@@ -1,4 +1,4 @@
-import { citiesNear, cityFlyover, cityFlyoverHeight, cityParking, CITY_PARKING_HEIGHT, CITY_FLYOVER_HALF } from './city.ts';
+import { cityBoxes,citiesNear, cityFlyover, cityFlyoverHeight, cityParking, CITY_PARKING_HEIGHT, CITY_FLYOVER_HALF } from './city.ts';
 import { cityStation, STATION_CANOPY_HEIGHT } from './city-station.ts';
 import { garageExitRoofs } from './garage-exit.ts';
 import { roadX } from './guardrails.ts';
@@ -7,6 +7,7 @@ import { garagePoint, garagesNear, GARAGE_ENTRY, GARAGE_END, GARAGE_HALF } from 
 import { BRIDGE_HALF, BRIDGE_HEIGHT, interchanges } from './interchange.ts';
 import { kioskRoof } from './kiosk.ts';
 import { serviceAreaIds, serviceAreaRoofs } from './service-area.ts';
+import {networkBuildings,travelRegion} from './travel-network.ts';
 
 /** Roof volumes in global coordinates, independent of the floating origin. */
 export interface RainShelter {
@@ -16,7 +17,7 @@ export interface RainShelter {
 export interface RainPoint { x: number; y: number; progress: number }
 
 /** The camera-relative rain volume extends less than 40 m in any direction. */
-export function rainSheltersNear(progress: number): RainShelter[] {
+export function rainSheltersNear(progress: number,x?:number): RainShelter[] {
   const roofs=serviceAreaIds(progress - 60, progress + 60).flatMap(id => [...serviceAreaRoofs(id), kioskRoof(id)].map(roof => ({
     x: roof.x, progress: roof.progress, cos: Math.cos(roof.yaw), sin: Math.sin(roof.yaw),
     halfWidth: roof.width / 2, halfLength: roof.length / 2, top: roof.y + roof.height / 2,
@@ -45,6 +46,10 @@ export function rainSheltersNear(progress: number): RainShelter[] {
     const s=cityStation(c);roofs.push({x:(s.left+s.right)/2,progress:(s.hallFrom+s.hallTo)/2,cos:1,sin:0,halfWidth:(s.right-s.left)/2,halfLength:(s.hallTo-s.hallFrom)/2,top:12.275});
     roofs.push({x:(s.left+s.right)/2,progress:(s.platformFrom-1+s.hallFrom+1)/2,cos:1,sin:0,halfWidth:(s.right-s.left+8)/2,halfLength:(s.hallFrom-s.platformFrom+2)/2,top:STATION_CANOPY_HEIGHT+.225});
     roofs.push({x:(s.garageLeft+s.garageRight)/2,progress:(s.garageFrom+s.garageTo)/2,cos:1,sin:0,halfWidth:(s.garageRight-s.garageLeft)/2,halfLength:(s.garageTo-s.garageFrom)/2,top:0});
+  }
+  if(x!==undefined){
+    const buildings=[...citiesNear(progress-50,progress+50).flatMap(cityBoxes).filter(b=>/:(mall|hotel):.*:upper$/.test(b.id)),...networkBuildings(travelRegion(progress)).filter(b=>b.id.includes('-terminal-roof'))];
+    for(const b of buildings)if(Math.abs(b.x-x)<b.width/2+45&&Math.abs(b.progress-progress)<b.length/2+45)roofs.push({x:b.x,progress:b.progress,cos:1,sin:0,halfWidth:b.width/2,halfLength:b.length/2,top:b.y-b.height/2});
   }
   roofs.push(...garageExitRoofs(progress-40,progress+40));
   return roofs;

@@ -30,6 +30,8 @@ export function transitMotorway(v:TrafficVehicle):boolean {return Math.abs(v.off
 
 /** Fixed-step scheduled services, independent of the selected player vehicle and rendering. */
 export class TransitTraffic {
+  /** Keep the final doors open for a human passenger instead of retiring the bus. */
+  passengerId?:string;
   private active:TransitRun[]=[];
   private due:number[]=TRANSIT_LINES.map(l=>l.offset);
   private serial=0;
@@ -69,7 +71,7 @@ export class TransitTraffic {
       const pose=transitPose(v);
       if(!run.finished){
         if(!s.held&&atTarget(pose,stop))s.toggle(pose);
-        if(s.doors&&!s.busy&&s.elapsed>=s.scheduled+10)s.toggle(pose);
+        if(s.doors&&!s.busy&&s.elapsed>=s.scheduled+10&&!(v.id===this.passengerId&&s.index===s.stops.length-1))s.toggle(pose);
         s.step(STEP,pose);
         if(s.completed>0)run.finished=true;
       }

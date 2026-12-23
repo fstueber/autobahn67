@@ -1,3 +1,5 @@
+import {humanSoundSources,humanSoundSamples,humanVoiceLine,type CrowdListener,type HumanSoundKind} from '../core/human-audio.ts';
+import type {Pedestrian} from '../traffic/pedestrians.ts';
 import { MUSIC_SAMPLE_RATE, renderMusic } from '../core/music.ts';
 import type { MusicTrack } from '../core/music.ts';
 import { wetAudioMix } from '../core/wet-road.ts';
@@ -33,7 +35,15 @@ export class DrivingAudio {
   private wind!: Noise;
   private road!: Noise;
   private rail!: Noise;
+  private steps!:Noise;
+  private lastFootstep=-Infinity;
   private stationSpeech?:SpeechSynthesisUtterance;
+  private personSpeech?:SpeechSynthesisUtterance;
+  private crowdBuffers=new Map<HumanSoundKind,AudioBuffer>();
+  private crowdEvents=new Map<string,number>();
+  private crowdActive=new Set<AudioBufferSourceNode>();
+  private lastPersonSpeech=-Infinity;
+  private lastCrowdUpdate=-Infinity;
   private rain!: Noise;
   private wetTire!: Noise;
   private impact!: Noise;
@@ -91,6 +101,7 @@ export class DrivingAudio {
     this.wind = this.noise(ctx, buffer, this.effectsBus, 'bandpass', 1000, 0);
     this.road = this.noise(ctx, buffer, this.effectsBus, 'lowpass', 950, .41);
     this.rail = this.noise(ctx, buffer, this.effectsBus, 'lowpass', 390, .69);
+    this.steps=this.noise(ctx,buffer,this.effectsBus,'bandpass',380,.24);
     this.rain = this.noise(ctx, buffer, this.effectsBus, 'highpass', 2200, .93);
     this.wetTire = this.noise(ctx, buffer, this.effectsBus, 'bandpass', 1400, 1.37);
     this.impact = this.noise(ctx, buffer, this.effectsBus, 'lowpass', 650, .83);
@@ -153,7 +164,7 @@ export class DrivingAudio {
   }
   setSettings(settings: AudioSettings): void {
     this.settings = { ...settings };
-    if(this.settings.muted||this.settings.master===0||this.settings.effects===0)this.stopStationSpeech();
+    if(this.settings.muted||this.settings.master===0||this.settings.effects===0){this.stopStationSpeech();this.stopCrowd();}
     const ctx = this.context; if (!ctx || this.unavailable) return;
     const now = ctx.currentTime;
     smooth(this.master.gain, settings.muted ? 0 : settings.master, now);
@@ -176,11 +187,11 @@ export class DrivingAudio {
   }
   /** Immediately mute before suspending, including when a resume promise is pending. */
   pause(): void {
-    this.stopStationSpeech();
-    this.active = false; this.drivingMusic = false; this.stopMusic(); this.lastHorn = -Infinity; this.lastGear = null; this.lastUpdate = -Infinity; this.lastImpact = -Infinity;
+    this.stopStationSpeech();this.stopCrowd();
+    this.active = false; this.drivingMusic = false;this.lastFootstep=-Infinity; this.stopMusic(); this.lastHorn = -Infinity; this.lastGear = null; this.lastUpdate = -Infinity; this.lastImpact = -Infinity;
     const ctx = this.context; if (!ctx || this.unavailable) return;
     const now = ctx.currentTime;
-    for (const gain of [this.gate, this.engineGain, this.wind.gain, this.road.gain, this.rail.gain, this.rain.gain, this.wetTire.gain, this.impact.gain, this.shift.gain, this.starter.gain, this.relay.gain, this.pump.gain, this.workshop.gain, this.hornGain, ...this.voices.map(v => v.gain)]) {
+    for (const gain of [this.gate, this.engineGain, this.wind.gain, this.road.gain, this.rail.gain,this.steps.gain, this.rain.gain, this.wetTire.gain, this.impact.gain, this.shift.gain, this.starter.gain, this.relay.gain, this.pump.gain, this.workshop.gain, this.hornGain, ...this.voices.map(v => v.gain)]) {
       gain.gain.cancelScheduledValues(now); gain.gain.setValueAtTime(0, now);
     }
     for (const voice of this.voices) voice.id = null;
@@ -208,6 +219,13 @@ export class DrivingAudio {
     const ctx = this.context;
     if (!this.active || this.settings.muted || !ctx || ctx.state !== 'running' || ctx.currentTime - this.lastImpact < .35) return;
     this.lastImpact = ctx.currentTime; this.burst(this.impact, .10 + .22 * Math.min(1, Math.max(0, speedKmh / 120)), .22, ctx.currentTime);
+  }
+  /** Locally synthesised, distant low-frequency thunder. */
+  thunder():void{
+    const ctx=this.context;if(!this.active||this.settings.muted||ctx?.state!=='running')return;
+    const duration=3.1,buffer=ctx.createBuffer(1,Math.floor(ctx.sampleRate*duration),ctx.sampleRate),samples=buffer.getChannelData(0);
+    let noise=0;for(let i=0;i<samples.length;i++){noise=.993*noise+.007*(Math.random()*2-1);samples[i]=noise*4*Math.sin(Math.PI*i/samples.length);}
+    const source=ctx.createBufferSource(),gain=this.bus(ctx,this.effectsBus,.18);source.buffer=buffer;source.connect(gain);source.onended=()=>{source.disconnect();gain.disconnect();};source.start();
   }
   /** Short synthesized starter motor cue, only for a successful ignition transition. */
   ignitionStart(): void {
@@ -238,7 +256,7 @@ export class DrivingAudio {
     if(!this.active||this.settings.muted||this.settings.master===0||this.settings.effects===0||typeof speechSynthesis==='undefined'||typeof SpeechSynthesisUtterance==='undefined')return;
     const voice=speechSynthesis.getVoices().find(v=>v.localService&&v.lang.toLowerCase().startsWith('de'));
     if(!voice)return;
-    this.stopStationSpeech();
+    this.stopPersonSpeech();this.stopStationSpeech();
     const message=new SpeechSynthesisUtterance(`Gleis ${track}. ${type==='Regional'?'Regionalzug':type} nach ${destination}. Bitte einsteigen.`);
     message.voice=voice;message.lang=voice.lang;message.rate=.95;message.volume=this.settings.master*this.settings.effects;
     message.onend=message.onerror=()=>{if(this.stationSpeech===message)this.stationSpeech=undefined;};
@@ -263,6 +281,59 @@ export class DrivingAudio {
   }
   busDoors():void {
     const ctx=this.context;if(this.active&&!this.settings.muted&&ctx?.state==='running')this.burst(this.shift,.13,.65,ctx.currentTime);
+  }
+  private stopPersonSpeech(){
+    if(this.personSpeech&&typeof speechSynthesis!=='undefined')speechSynthesis.cancel();
+    this.personSpeech=undefined;
+  }
+  private stopCrowd(){
+    this.stopPersonSpeech();
+    for(const source of this.crowdActive)try{source.stop();}catch{/* Already ended. */}
+    this.crowdActive.clear();this.crowdEvents.clear();this.lastPersonSpeech=-Infinity;this.lastCrowdUpdate=-Infinity;
+  }
+  /** Short spatial footfalls, suitcase wheels and indistinct local murmurs.
+   * On supported browsers, nearby conversations also use installed local
+   * language voices. No network voice service is contacted. */
+  crowd(listener:CrowdListener,people:readonly Pedestrian[],time:number):void{
+    const ctx=this.context;
+    if(!this.active||this.settings.muted||ctx?.state!=='running'||ctx.currentTime-this.lastCrowdUpdate<.09)return;
+    const now=ctx.currentTime;this.lastCrowdUpdate=now;
+    const sounds=humanSoundSources(listener,people,time);
+    for(const cue of sounds){
+      const key=cue.id+':'+cue.kind;
+      if(this.crowdEvents.get(key)===cue.event||this.crowdActive.size>=8)continue;
+      this.crowdEvents.set(key,cue.event);
+      let buffer=this.crowdBuffers.get(cue.kind);
+      if(!buffer){const samples=humanSoundSamples(cue.kind,ctx.sampleRate);buffer=ctx.createBuffer(1,samples.length,ctx.sampleRate);buffer.getChannelData(0).set(samples);this.crowdBuffers.set(cue.kind,buffer);}
+      const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=this.bus(ctx,this.effectsBus,cue.gain),pan=typeof ctx.createStereoPanner==='function'?ctx.createStereoPanner():undefined;
+      filter.type='lowpass';filter.frequency.value=Math.max(500,3400/(1+cue.distance*.17));
+      source.buffer=buffer;source.playbackRate.value=cue.pitch;source.connect(filter);
+      if(pan){pan.pan.value=cue.pan;filter.connect(pan).connect(gain);}else filter.connect(gain);
+      this.crowdActive.add(source);source.onended=()=>{this.crowdActive.delete(source);source.disconnect();filter.disconnect();pan?.disconnect();gain.disconnect();};source.start();
+    }
+    if(this.crowdEvents.size>128){const keep=new Set(sounds.map(c=>c.id+':'+c.kind));for(const key of this.crowdEvents.keys())if(!keep.has(key))this.crowdEvents.delete(key);}
+    if(now-this.lastPersonSpeech<7||this.stationSpeech||this.personSpeech||typeof speechSynthesis==='undefined'||typeof SpeechSynthesisUtterance==='undefined')return;
+    const person=sounds.find(s=>s.kind==='murmur'&&s.distance<3.6)?.person;
+    if(!person||speechSynthesis.speaking||speechSynthesis.pending)return;
+    const voices=speechSynthesis.getVoices().filter(v=>v.localService&&v.lang.toLowerCase().startsWith('de')).sort((a,b)=>a.voiceURI.localeCompare(b.voiceURI));
+    if(!voices.length)return;
+    const line=humanVoiceLine(person.id,time),voice=voices[Math.min(voices.length-1,Math.floor(line.voice*voices.length))];
+    const message=new SpeechSynthesisUtterance(line.text);message.voice=voice;message.lang=voice.lang;message.rate=line.rate;message.pitch=line.pitch;
+    const dist=Math.hypot(person.x-listener.x,person.progress-listener.progress);
+    message.volume=Math.min(.35,this.settings.master*this.settings.effects*.42/(1+dist*.28));
+    if(message.volume<=.001)return;
+    this.lastPersonSpeech=now;this.personSpeech=message;message.onend=message.onerror=()=>{if(this.personSpeech===message)this.personSpeech=undefined;};
+    speechSynthesis.speak(message);
+  }
+  /** Use the same spatial traffic mixer while walking or riding, with mode-specific ambience. */
+  ambient(listener:Listener,sources:readonly SoundVehicle[],rain:number,mode:'walk'|'rail'|'road'|'air'|'water',speed:number,moving:boolean):void{
+    const ctx=this.context;if(!ctx||ctx.state!=='running'||!this.active||this.settings.muted)return;
+    this.update({rpm:0,gear:0,throttle:0,speed:0,offroad:false},listener,sources,rain>0,rain,rain);
+    const now=ctx.currentTime,s=Math.max(0,Math.min(1,speed/32));
+    smooth(this.rail.gain.gain,mode==='rail'?.08+.16*s:0,now,.14);
+    smooth(this.wind.gain.gain,mode==='air'?.13+.15*s:mode==='water'?.11:mode==='road'?.06*s:0,now,.16);
+    smooth(this.road.gain.gain,mode==='road'?.10*s:mode==='water'?.07:0,now,.16);
+    if(mode==='walk'&&moving&&now-this.lastFootstep>.39){this.lastFootstep=now;this.burst(this.steps,.12,.16,now);}
   }
   update(sample: EngineSample, listener: Listener, sources: readonly SoundVehicle[], raining = false, intensity = Number(raining), wetness = Number(raining), bus=false): void {
     const ctx = this.context;
